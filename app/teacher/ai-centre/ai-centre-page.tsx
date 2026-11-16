@@ -1,7 +1,7 @@
 'use client'
 import React, { useEffect, useRef, useState } from 'react'
-import { useSearchParams } from 'next/navigation'
-import { ArrowUp, Bot, Brain, Mic, MicOff, MessageCircle, RotateCcw, Sparkles, UserRound } from 'lucide-react'
+import { useRouter, useSearchParams } from 'next/navigation'
+import { ArrowUp, Bot, Brain, Mic, MicOff, MessageCircle, RotateCcw, Sparkles, Star, UserRound } from 'lucide-react'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -40,6 +40,11 @@ function MessageRow({ message }: { message: ChatMessage }) {
 
 export default function AICentrePage() {
   const searchParams = useSearchParams()
+  const router = useRouter()
+  const sessionId = searchParams.get('sessionId')
+  const [endOpen, setEndOpen] = useState(false)
+  const [endingSession, setEndingSession] = useState(false)
+  const [hoverRating, setHoverRating] = useState(0)
   const [students, setStudents] = useState<DBStudent[]>([])
   const [selStudent, setSelStudent] = useState(searchParams.get('studentId') ?? '')
   const [studentsLoaded, setStudentsLoaded] = useState(false)
@@ -71,6 +76,27 @@ export default function AICentrePage() {
   }, [messages, sending])
 
   const student = students.find(item => item.id === selStudent)
+
+  async function endSession(rating?: number) {
+    if (!sessionId || endingSession) return
+    setEndingSession(true)
+    try {
+      const response = await fetch('/api/sessions', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId, status: 'completed', ...(rating ? { qualityRating: rating } : {}) }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? 'Unable to end the session')
+      toast.success('Session saved.')
+      setEndOpen(false)
+      router.push(`/teacher/students/${selStudent}`)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to end the session')
+    } finally {
+      setEndingSession(false)
+    }
+  }
 
   function resetChat() {
     setMessages([])
@@ -204,9 +230,14 @@ export default function AICentrePage() {
           </div>
           <p className="mt-1 text-sm text-gray-500">A teaching companion for your next idea.</p>
         </div>
-        <span className="rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-700">
-          {AI_SCOPE.label} · teacher-reviewed
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-700">
+            {AI_SCOPE.label} · teacher-reviewed
+          </span>
+          {sessionId && (
+            <Button size="sm" variant="outline" onClick={() => setEndOpen(true)}>End session</Button>
+          )}
+        </div>
       </header>
 
       <div className="grid w-full flex-1 gap-4 xl:ml-auto xl:mr-8 xl:max-w-7xl xl:grid-cols-[260px_minmax(0,1fr)]">
@@ -331,6 +362,27 @@ export default function AICentrePage() {
             <Button onClick={startRecording} className="w-full gap-2">
               <Mic className="h-4 w-4" /> Try microphone again
             </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={endOpen} onOpenChange={setEndOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>End this session</DialogTitle>
+            <DialogDescription>How well did the session go overall? You can skip this and rate it later.</DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-center gap-3 py-4">
+            {[1, 2, 3, 4, 5].map(r => (
+              <button key={r} type="button" disabled={endingSession}
+                onMouseEnter={() => setHoverRating(r)} onMouseLeave={() => setHoverRating(0)}
+                onClick={() => endSession(r)} className="transition-transform hover:scale-125" aria-label={`Rate ${r} out of 5`}>
+                <Star className={`h-9 w-9 transition-colors ${r <= hoverRating ? 'text-gold-400 fill-gold-400' : 'text-gray-200 fill-gray-100'}`} />
+              </button>
+            ))}
+          </div>
+          <div className="flex justify-end gap-3">
+            <Button variant="ghost" onClick={() => setEndOpen(false)} disabled={endingSession}>Keep going</Button>
+            <Button variant="outline" onClick={() => endSession()} disabled={endingSession}>End without rating</Button>
           </div>
         </DialogContent>
       </Dialog>

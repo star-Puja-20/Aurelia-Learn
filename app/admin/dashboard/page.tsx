@@ -1,46 +1,46 @@
 export const dynamic = 'force-dynamic'
-import { createClient } from '@/lib/supabase/server'
+import { redirect } from 'next/navigation'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { getAuthenticatedAdmin } from '@/lib/server-auth'
 import { LEVEL_CONFIG, LEVELS_ORDERED } from '@/lib/constants'
 import { formatDate } from '@/lib/utils'
 import { LevelBadge } from '@/components/ui/badge'
 import { StudentAvatar } from '@/components/ui/avatar'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Users, BookOpen, TrendingUp, School } from 'lucide-react'
-import type { LearningLevel, SessionStatus } from '@/lib/types'
-
-interface RecentSession {
-  id: string
-  level: LearningLevel
-  status: SessionStatus
-  created_at: string
-  students: { full_name: string; avatar_emoji: string; avatar_color: string } | null
-}
+import type { LearningLevel } from '@/lib/types'
 
 export default async function AdminDashboard() {
-  // The administrator read policies in the database allow these platform-wide counts.
-  const supabase = await createClient()
-  const [studentRows, totalSessionsResult, completedSessionsResult, recentResult] = await Promise.all([
-    supabase.from('students').select('current_level, is_active').limit(10000),
-    supabase.from('sessions').select('id', { count: 'exact', head: true }),
-    supabase.from('sessions').select('id', { count: 'exact', head: true }).eq('status', 'completed'),
-    supabase
-      .from('sessions')
-      .select('id, level, status, created_at, students(full_name, avatar_emoji, avatar_color)')
-      .order('created_at', { ascending: false })
-      .limit(6),
+  // Re-check on every render: layouts are not re-run on client-side navigation.
+  const adminUser = await getAuthenticatedAdmin()
+  if (!adminUser) redirect('/auth/login')
+
+  const db = createAdminClient()
+
+  const [totalStudentsRes, activeStudentsRes, totalSessionsRes, completedSessionsRes, recentRes, ...levelRes] = await Promise.all([
+    db.from('students').select('id', { count: 'exact', head: true }),
+    db.from('students').select('id', { count: 'exact', head: true }).eq('is_active', true),
+    db.from('sessions').select('id', { count: 'exact', head: true }),
+    db.from('sessions').select('id', { count: 'exact', head: true }).eq('status', 'completed'),
+    db.from('sessions').select('id, student_id, level, status, created_at').order('created_at', { ascending: false }).limit(6),
+    ...LEVELS_ORDERED.map(level => db.from('students').select('id', { count: 'exact', head: true }).eq('current_level', level)),
   ])
 
-  const students = studentRows.data ?? []
-  const totalStudents = students.length
-  const activeStudents = students.filter(s => s.is_active).length
-  const totalSessions = totalSessionsResult.count ?? 0
-  const completedSessions = completedSessionsResult.count ?? 0
-  const recentSessions = (recentResult.data ?? []) as unknown as RecentSession[]
-  const loadFailed = !!(studentRows.error || recentResult.error)
+  const totalStudents = totalStudentsRes.count ?? 0
+  const activeStudents = activeStudentsRes.count ?? 0
+  const totalSessions = totalSessionsRes.count ?? 0
+  const completedSessions = completedSessionsRes.count ?? 0
+  const recentSessions = recentRes.data ?? []
 
-  const byLevel = LEVELS_ORDERED.map(l => ({
+  const studentIds = Array.from(new Set(recentSessions.map(s => s.student_id)))
+  const { data: studentRows } = studentIds.length
+    ? await db.from('students').select('id, full_name, avatar_emoji, avatar_color').in('id', studentIds)
+    : { data: [] as { id: string; full_name: string; avatar_emoji: string; avatar_color: string }[] }
+  const studentsById = new Map((studentRows ?? []).map(s => [s.id, s]))
+
+  const byLevel = LEVELS_ORDERED.map((l: LearningLevel, i) => ({
     ...LEVEL_CONFIG[l],
-    count: students.filter(s => s.current_level === l).length,
+    count: levelRes[i]?.count ?? 0,
   }))
 
   const stats = [
@@ -56,10 +56,6 @@ export default async function AdminDashboard() {
         <h1 className="font-display text-3xl text-navy-800">Admin Dashboard</h1>
         <p className="text-gray-500 text-sm mt-1">Platform-wide overview — read-only access</p>
       </div>
-
-      {loadFailed && (
-        <p role="alert" className="mb-6 rounded-xl bg-coral-50 px-4 py-3 text-sm text-coral-600">Some figures could not be loaded. Please refresh.</p>
-      )}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
         {stats.map(s => {
@@ -106,28 +102,27 @@ export default async function AdminDashboard() {
           <CardHeader><CardTitle>Recent Sessions</CardTitle></CardHeader>
           <CardContent className="p-0">
             {recentSessions.length === 0 && (
-              <p className="px-6 py-8 text-center text-sm text-gray-400">No sessions yet</p>
+              <p className="px-6 py-8 text-center text-sm text-gray-400">No sessions yet.</p>
             )}
-            {recentSessions.map(session => (
-              <div key={session.id} className="flex items-center gap-3 px-6 py-3 border-b border-gray-50 last:border-0">
-                <StudentAvatar
-                  emoji={session.students?.avatar_emoji ?? '⭐'}
-                  color={session.students?.avatar_color ?? '#4FC3F7'}
-                  name={session.students?.full_name ?? 'Student'}
-                  size="sm"
-                />
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-semibold text-navy-800 truncate">{session.students?.full_name ?? 'Student'}</p>
-                  <p className="text-xs text-gray-400">{formatDate(session.created_at, 'relative')}</p>
+            {recentSessions.map(session => {
+              const student = studentsById.get(session.student_id)
+              if (!student) return null
+              return (
+                <div key={session.id} className="flex items-center gap-3 px-6 py-3 border-b border-gray-50 last:border-0">
+                  <StudentAvatar emoji={student.avatar_emoji} color={student.avatar_color} name={student.full_name} size="sm" />
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-semibold text-navy-800 truncate">{student.full_name}</p>
+                    <p className="text-xs text-gray-400">{formatDate(session.created_at, 'relative')}</p>
+                  </div>
+                  <LevelBadge level={session.level} />
+                  <span className={`text-xs px-2 py-0.5 rounded-full font-semibold capitalize ${
+                    session.status === 'completed' ? 'bg-mint-100 text-mint-600' :
+                    session.status === 'planned' ? 'bg-sky-100 text-sky-600' :
+                    'bg-gray-100 text-gray-500'
+                  }`}>{session.status}</span>
                 </div>
-                <LevelBadge level={session.level} />
-                <span className={`text-xs px-2 py-0.5 rounded-full font-semibold capitalize ${
-                  session.status === 'completed' ? 'bg-mint-100 text-mint-600' :
-                  session.status === 'planned' ? 'bg-sky-100 text-sky-600' :
-                  'bg-gray-100 text-gray-500'
-                }`}>{session.status}</span>
-              </div>
-            ))}
+              )
+            })}
           </CardContent>
         </Card>
       </div>

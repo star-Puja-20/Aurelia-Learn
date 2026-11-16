@@ -1,63 +1,83 @@
 'use client'
 import React, { useEffect, useState } from 'react'
-import { useParams, useRouter, useSearchParams } from 'next/navigation'
+import { useParams, useRouter } from 'next/navigation'
 import { motion } from 'framer-motion'
-import { ArrowLeft, Edit3, Plus, Star, Brain, Save, Loader2, TrendingUp, Check } from 'lucide-react'
+import { ArrowLeft, Edit3, Plus, Star, Brain, Save, Loader2, TrendingUp, Check, Play, Trash2 } from 'lucide-react'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { LevelBadge } from '@/components/ui/badge'
 import { StudentAvatar } from '@/components/ui/avatar'
-import { Progress } from '@/components/ui/progress'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { averageScore, levelProgress } from '@/lib/progress'
-import { LEARN_TITLES, setById } from '@/lib/exercises'
-import { formatDate, progressColor } from '@/lib/utils'
+import { formatDate } from '@/lib/utils'
 import { LEVEL_CONFIG, LEVELS_ORDERED } from '@/lib/constants'
 import { AVATAR_EMOJIS, AVATAR_COLORS } from '@/lib/constants'
 import { toast } from 'sonner'
 import type { DBExerciseResult, DBSession, DBStudent, DBTeacherNote, LearningLevel } from '@/lib/types'
 
+const PRACTICE_LABELS: Record<string, string> = { letter: 'Letters', word: 'Words', sentence: 'Sentences', story: 'Story' }
+
 export default function StudentDetailPage() {
   const params = useParams()
   const router = useRouter()
-  const searchParams = useSearchParams()
   const studentId = params.id as string
 
-  const [savedStudent, setSavedStudent] = useState<DBStudent | undefined>(undefined)
+  const [student, setStudent] = useState<DBStudent | undefined>(undefined)
   const [studentLoaded, setStudentLoaded] = useState(false)
-  const [sessions, setSessions] = useState<DBSession[]>([])
-  const [results, setResults] = useState<DBExerciseResult[]>([])
-  const [localNotes, setLocalNotes] = useState<DBTeacherNote[]>([])
-  const [planSessionId, setPlanSessionId] = useState<string | null>(null)
-
+  const [savedSessions, setSavedSessions] = useState<DBSession[]>([])
   useEffect(() => {
-    const read = (url: string, key: string) =>
-      fetch(url).then(response => (response.ok ? response.json() : {}) as Promise<Record<string, never[]>>).then(result => result[key] ?? []).catch(() => [])
+    // The API only returns students owned by the signed-in teacher, so an ID
+    // that belongs to someone else (or does not exist) resolves to "not found".
+    let cancelled = false
     fetch('/api/students')
       .then(response => response.ok ? response.json() : { students: [] })
-      .then(result => setSavedStudent(result.students?.find((item: DBStudent) => item.id === studentId)))
-      .catch(() => setSavedStudent(undefined))
-      .finally(() => setStudentLoaded(true))
-    read(`/api/sessions?studentId=${studentId}`, 'sessions').then((rows: DBSession[]) => {
-      setSessions(rows)
-      const withPlan = rows.find(row => row.teacher_edits || row.ai_plan)
-      if (withPlan) {
-        setPlanSessionId(withPlan.id)
-        setAiPlan(withPlan.teacher_edits ?? withPlan.ai_plan ?? '')
-      }
-    })
-    read(`/api/notes?studentId=${studentId}`, 'notes').then(setLocalNotes)
-    read(`/api/exercise-results?studentId=${studentId}`, 'results').then(setResults)
+      .then(result => {
+        if (!cancelled) setStudent(result.students?.find((item: DBStudent) => item.id === studentId))
+      })
+      .catch(() => { if (!cancelled) setStudent(undefined) })
+      .finally(() => { if (!cancelled) setStudentLoaded(true) })
+    return () => { cancelled = true }
   }, [studentId])
-  const student = savedStudent
+  useEffect(() => {
+    fetch(`/api/sessions?studentId=${encodeURIComponent(studentId)}`)
+      .then(response => response.ok ? response.json() : { sessions: [] })
+      .then(result => setSavedSessions(result.sessions ?? []))
+      .catch(() => setSavedSessions([]))
+  }, [studentId])
+  const sessions = savedSessions
 
   const [noteDialogOpen, setNoteDialogOpen] = useState(false)
   const [noteText, setNoteText] = useState('')
   const [savingNote, setSavingNote] = useState(false)
+  const [results, setResults] = useState<DBExerciseResult[]>([])
+  useEffect(() => {
+    fetch(`/api/exercise-results?studentId=${encodeURIComponent(studentId)}`)
+      .then(response => response.ok ? response.json() : { results: [] })
+      .then(result => setResults(result.results ?? []))
+      .catch(() => setResults([]))
+  }, [studentId])
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [startingPractice, setStartingPractice] = useState(false)
+  const [localNotes, setLocalNotes] = useState<DBTeacherNote[]>([])
+  useEffect(() => {
+    fetch(`/api/notes?studentId=${encodeURIComponent(studentId)}`)
+      .then(response => response.ok ? response.json() : { notes: [] })
+      .then(result => setLocalNotes(result.notes ?? []))
+      .catch(() => setLocalNotes([]))
+  }, [studentId])
 
   const [aiPlan, setAiPlan] = useState('')
+  // The plan lives on the student's most recent planned session.
+  const planSession = sessions.find(s => s.status === 'planned' && s.ai_plan !== null)
+  const [planLoaded, setPlanLoaded] = useState(false)
+  useEffect(() => {
+    if (planLoaded || sessions.length === 0) return
+    setPlanLoaded(true)
+    const saved = sessions.find(s => s.status === 'planned' && s.ai_plan)?.ai_plan
+    if (saved) setAiPlan(saved)
+  }, [sessions, planLoaded])
   const [aiLoading, setAiLoading] = useState(false)
   const [editingPlan, setEditingPlan] = useState(false)
   const [planDraft, setPlanDraft] = useState('')
@@ -77,7 +97,11 @@ export default function StudentDetailPage() {
   const [savingStudent, setSavingStudent] = useState(false)
 
   if (!studentLoaded) {
-    return <div className="p-8 text-center text-gray-400">Loading…</div>
+    return (
+      <div className="p-8 text-center">
+        <Loader2 className="h-6 w-6 animate-spin mx-auto text-gray-400" />
+      </div>
+    )
   }
 
   if (!student) {
@@ -90,8 +114,10 @@ export default function StudentDetailPage() {
   }
 
   const completedSessions = sessions.filter(s => s.status === 'completed')
-  const avgScore = averageScore(results)
-  const progressPercent = levelProgress(results, student.current_level).percent
+  const ratedSessions = completedSessions.filter(s => s.quality_rating)
+  const avgRating = ratedSessions.length > 0
+    ? (ratedSessions.reduce((sum, s) => sum + (s.quality_rating ?? 0), 0) / ratedSessions.length).toFixed(1)
+    : '–'
 
   async function generateAIPlan() {
     if (!student) return
@@ -114,7 +140,7 @@ export default function StudentDetailPage() {
       const data = await res.json()
       if (!res.ok || !data.plan) throw new Error(data.error ?? 'Could not generate plan')
       setAiPlan(data.plan)
-      await persistPlan({ aiPlan: data.plan, teacherEdits: null })
+      await persistPlan(data.plan)
       toast.success('AI plan generated!')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not generate plan')
@@ -123,35 +149,18 @@ export default function StudentDetailPage() {
     }
   }
 
-  // Saves the plan (and the teacher's edits to it) on a planned session for this student.
-  async function persistPlan(fields: { aiPlan?: string; teacherEdits?: string | null }) {
-    if (!student) return
-    const body = planSessionId
-      ? { sessionId: planSessionId, ...(fields.aiPlan !== undefined ? { aiPlan: fields.aiPlan } : {}), teacherEdits: fields.teacherEdits ?? '' }
-      : { studentId, level: student.current_level, status: 'planned', aiPlan: fields.aiPlan, teacherEdits: fields.teacherEdits ?? undefined }
-    const response = await fetch('/api/sessions', {
-      method: planSessionId ? 'PATCH' : 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    })
-    const result = await response.json()
-    if (!response.ok) throw new Error(result.error ?? 'Unable to save the plan')
-    setPlanSessionId(result.session.id)
-    setSessions(current => [result.session, ...current.filter(item => item.id !== result.session.id)])
-  }
-
   async function saveNote() {
-    if (!noteText.trim()) return
+    if (!noteText.trim() || savingNote) return
     setSavingNote(true)
     try {
       const response = await fetch('/api/notes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ studentId, sessionId: sessions.find(item => item.status === 'active')?.id, content: noteText }),
+        body: JSON.stringify({ studentId, content: noteText }),
       })
       const result = await response.json()
       if (!response.ok) throw new Error(result.error ?? 'Unable to save note')
-      setLocalNotes(current => [result.note, ...current])
+      setLocalNotes(n => [result.note, ...n])
       toast.success('Note saved!')
       setNoteText('')
       setNoteDialogOpen(false)
@@ -162,14 +171,74 @@ export default function StudentDetailPage() {
     }
   }
 
+  // Saves the plan on the student's planned session, creating one if needed.
+  async function persistPlan(plan: string) {
+    if (!student) return
+    if (planSession) {
+      const response = await fetch('/api/sessions', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId: planSession.id, aiPlan: plan }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? 'Unable to save plan')
+      setSavedSessions(list => list.map(item => item.id === result.session.id ? result.session : item))
+    } else {
+      const response = await fetch('/api/sessions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ studentId, level: student.current_level, status: 'planned', aiPlan: plan }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? 'Unable to save plan')
+      setSavedSessions(list => [result.session, ...list])
+    }
+  }
+
   async function savePlanEdit() {
     try {
-      await persistPlan({ teacherEdits: planDraft })
+      await persistPlan(planDraft)
       setAiPlan(planDraft)
       setEditingPlan(false)
       toast.success('Plan saved!')
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Unable to save the plan')
+      toast.error(error instanceof Error ? error.message : 'Unable to save plan')
+    }
+  }
+
+  async function startPractice() {
+    if (!student || startingPractice) return
+    setStartingPractice(true)
+    try {
+      const response = await fetch('/api/sessions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ studentId, level: student.current_level, status: 'active', startedAt: new Date().toISOString() }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? 'Unable to start practice')
+      router.push(`/student/learn?studentId=${studentId}&sessionId=${result.session.id}`)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to start practice')
+      setStartingPractice(false)
+    }
+  }
+
+  async function deleteStudent() {
+    setDeleting(true)
+    try {
+      const response = await fetch('/api/students', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ studentId }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? 'Unable to delete student')
+      toast.success('Student deleted.')
+      router.push('/teacher/students')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to delete student')
+      setDeleting(false)
     }
   }
 
@@ -182,9 +251,9 @@ export default function StudentDetailPage() {
       })
       const result = await response.json()
       if (!response.ok) throw new Error(result.error ?? 'Unable to change level')
-      setSavedStudent(result.student)
-      setLevelDialogOpen(false)
+      setStudent(result.student)
       toast.success(`Level changed to ${LEVEL_CONFIG[newLevel].label}.`)
+      setLevelDialogOpen(false)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Unable to change level')
     }
@@ -220,7 +289,7 @@ export default function StudentDetailPage() {
       })
       const result = await response.json()
       if (!response.ok) throw new Error(result.error ?? 'Unable to update student')
-      setSavedStudent(result.student)
+      setStudent(result.student)
       setEditDialogOpen(false)
       toast.success('Student details updated.')
     } catch (error) {
@@ -239,7 +308,7 @@ export default function StudentDetailPage() {
       })
       const result = await response.json()
       if (!response.ok) throw new Error(result.error ?? 'Unable to save rating')
-      setSessions(current => current.map(item => item.id === sessionId ? result.session : item))
+      setSavedSessions(list => list.map(item => item.id === result.session.id ? result.session : item))
       toast.success(`Session rated ${rating}/5 ⭐`)
       setRatingDialog(false)
     } catch (error) {
@@ -269,19 +338,25 @@ export default function StudentDetailPage() {
               </div>
             </div>
             <div className="flex gap-2 flex-wrap">
-              <Button variant="outline" size="sm" onClick={() => setLevelDialogOpen(true)} className="gap-1.5">
+              <Button variant="outline" size="sm" onClick={() => { setNewLevel(student.current_level); setLevelDialogOpen(true) }} className="gap-1.5">
                 <TrendingUp className="h-3.5 w-3.5" /> Change level
+              </Button>
+              <Button size="sm" onClick={startPractice} disabled={startingPractice || !student.is_active} className="gap-1.5">
+                <Play className="h-3.5 w-3.5 fill-current" /> {startingPractice ? 'Starting…' : 'Start practice'}
               </Button>
               <Button variant="outline" size="sm" onClick={openEditDialog} className="gap-1.5">
                 <Edit3 className="h-3.5 w-3.5" /> Edit
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => setDeleteOpen(true)} className="gap-1.5 text-coral-600 border-coral-200 hover:bg-coral-50">
+                <Trash2 className="h-3.5 w-3.5" /> Delete
               </Button>
             </div>
           </div>
           <div className="grid grid-cols-3 gap-3 mt-4">
             {[
               { label: 'Sessions', value: completedSessions.length },
-              { label: 'Avg. score', value: `${avgScore}%` },
-              { label: 'Progress', value: `${progressPercent}%` },
+              { label: 'Avg. rating', value: avgRating },
+              { label: 'Notes', value: localNotes.length },
             ].map(stat => (
               <div key={stat.label} className="bg-white rounded-xl border border-gray-100 p-3 text-center shadow-sm">
                 <p className="font-display text-2xl text-navy-800">{stat.value}</p>
@@ -293,12 +368,12 @@ export default function StudentDetailPage() {
       </motion.div>
 
       {/* Tabs */}
-      <Tabs defaultValue={searchParams.get('tab') === 'ai-plan' ? 'ai-plan' : 'overview'}>
+      <Tabs defaultValue="overview">
         <TabsList className="mb-6">
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="notes">Notes ({localNotes.length})</TabsTrigger>
+          <TabsTrigger value="practice">Practice ({results.length})</TabsTrigger>
           <TabsTrigger value="ai-plan">AI Plan</TabsTrigger>
-          <TabsTrigger value="progress">Progress</TabsTrigger>
         </TabsList>
 
         {/* ── Overview ── */}
@@ -367,6 +442,32 @@ export default function StudentDetailPage() {
           </div>
         </TabsContent>
 
+        {/* ── Practice results ── */}
+        <TabsContent value="practice">
+          <div className="space-y-3">
+            {results.length === 0 ? (
+              <Card><CardContent className="py-12 text-center text-gray-400">
+                <p className="font-display text-lg mb-1">No practice yet</p>
+                <p className="text-sm">Results appear here after {student.full_name} finishes an activity.</p>
+              </CardContent></Card>
+            ) : results.map(result => (
+              <Card key={result.id}>
+                <CardContent className="p-4 flex items-center gap-3">
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-semibold text-navy-800 capitalize">{PRACTICE_LABELS[result.activity] ?? result.activity}</p>
+                    <p className="text-xs text-gray-400">{formatDate(result.completed_at, 'long')}</p>
+                  </div>
+                  <div className="flex gap-0.5">
+                    {[1, 2, 3].map(i => (
+                      <Star key={i} className={`h-4 w-4 ${i <= result.stars ? 'text-gold-500 fill-gold-500' : 'text-gray-200'}`} />
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        </TabsContent>
+
         {/* ── AI Plan ── */}
         <TabsContent value="ai-plan">
           <Card>
@@ -413,56 +514,6 @@ export default function StudentDetailPage() {
 
         </TabsContent>
 
-        {/* ── Progress ── */}
-        <TabsContent value="progress">
-          <div className="space-y-3">
-            {results.length === 0 ? (
-              <Card><CardContent className="py-12 text-center text-gray-400">
-                <p className="font-display text-lg mb-1">No progress recorded yet</p>
-                <p className="text-sm">Progress appears here after the student completes activities in a session</p>
-              </CardContent></Card>
-            ) : (
-              <>
-                {LEVELS_ORDERED.map(levelKey => {
-                  const lp = levelProgress(results, levelKey)
-                  if (lp.attempts === 0) return null
-                  return (
-                    <Card key={levelKey}>
-                      <CardContent className="p-4 flex items-center gap-4">
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm font-semibold text-navy-800">{LEVEL_CONFIG[levelKey].icon} {LEVEL_CONFIG[levelKey].label}</p>
-                          <p className="text-xs text-gray-400 mt-0.5">
-                            {lp.completedSets} of {lp.totalSets} activities passed · {lp.attempts} attempt{lp.attempts !== 1 ? 's' : ''} · avg. {lp.avgScore}%
-                          </p>
-                        </div>
-                        <div className="text-right flex-shrink-0">
-                          <p className="font-bold text-lg" style={{ color: progressColor(lp.percent) }}>{lp.percent}%</p>
-                          <Progress value={lp.percent} className="w-16 mt-1" indicatorColor={progressColor(lp.percent)} />
-                        </div>
-                      </CardContent>
-                    </Card>
-                  )
-                })}
-                <Card>
-                  <CardHeader><CardTitle>Recent activities</CardTitle></CardHeader>
-                  <CardContent className="p-0">
-                    {results.slice(0, 10).map(result => (
-                      <div key={result.id} className="flex items-center gap-3 px-6 py-3 border-b border-gray-50 last:border-0">
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm font-semibold text-navy-800 truncate">
-                            {setById(result.exercise_id)?.title ?? LEARN_TITLES[result.level].title}
-                          </p>
-                          <p className="text-xs text-gray-400 capitalize">{result.level} · {result.skill} · {formatDate(result.created_at, 'relative')}</p>
-                        </div>
-                        <span className="font-bold text-sm" style={{ color: progressColor(result.score) }}>{result.score}%</span>
-                      </div>
-                    ))}
-                  </CardContent>
-                </Card>
-              </>
-            )}
-          </div>
-        </TabsContent>
       </Tabs>
 
       {/* Add note dialog */}
@@ -522,6 +573,24 @@ export default function StudentDetailPage() {
           <div className="flex gap-3 justify-end mt-1">
             <Button variant="ghost" onClick={() => setNoteDialogOpen(false)}>Cancel</Button>
             <Button onClick={saveNote} disabled={!noteText.trim() || savingNote}>{savingNote ? 'Saving…' : 'Save note'}</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete {student.full_name}?</DialogTitle>
+            <DialogDescription>
+              This permanently deletes the student with all of their sessions, notes and practice results. It cannot be undone.
+              If you only want to hide them, use Edit and mark them inactive instead.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end gap-3 mt-2">
+            <Button variant="ghost" onClick={() => setDeleteOpen(false)} disabled={deleting}>Cancel</Button>
+            <Button onClick={deleteStudent} disabled={deleting} className="bg-coral-500 hover:bg-coral-600 text-white">
+              {deleting ? 'Deleting…' : 'Delete permanently'}
+            </Button>
           </div>
         </DialogContent>
       </Dialog>

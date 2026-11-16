@@ -1,10 +1,12 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Shield, ShieldCheck, UserRound } from 'lucide-react'
+import { KeyRound, Shield, ShieldCheck, UserRound } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 
 type TeacherAccount = {
   id: string
@@ -19,6 +21,9 @@ export default function AdminTeachersPage() {
   const [currentUserId, setCurrentUserId] = useState('')
   const [loading, setLoading] = useState(true)
   const [updatingId, setUpdatingId] = useState('')
+  const [resetTarget, setResetTarget] = useState<TeacherAccount | null>(null)
+  const [newPassword, setNewPassword] = useState('')
+  const [resetting, setResetting] = useState(false)
 
   useEffect(() => {
     fetch('/api/admin/teachers')
@@ -49,6 +54,27 @@ export default function AdminTeachersPage() {
       toast.error(error instanceof Error ? error.message : 'Unable to update account access')
     } finally {
       setUpdatingId('')
+    }
+  }
+
+  async function resetPassword() {
+    if (!resetTarget) return
+    setResetting(true)
+    try {
+      const response = await fetch('/api/admin/teachers/password', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: resetTarget.id, password: newPassword }),
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error ?? 'Unable to reset the password')
+      toast.success(`Password reset for ${resetTarget.full_name || resetTarget.username}. Share it with them privately.`)
+      setResetTarget(null)
+      setNewPassword('')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to reset the password')
+    } finally {
+      setResetting(false)
     }
   }
 
@@ -84,6 +110,12 @@ export default function AdminTeachersPage() {
                     <span className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${isAdmin ? 'border-gold-200 bg-gold-50 text-gold-700' : 'border-gray-200 bg-gray-50 text-gray-600'}`}>
                       {isAdmin ? 'Administrator' : 'Teacher'}
                     </span>
+                    {!isAdmin && (
+                      <Button variant="outline" size="sm" onClick={() => { setResetTarget(teacher); setNewPassword('') }}
+                        aria-label={`Reset password for ${teacher.full_name || teacher.username}`}>
+                        <KeyRound className="h-4 w-4" /> Reset password
+                      </Button>
+                    )}
                     <Button
                       variant={isAdmin ? 'outline' : 'default'}
                       size="sm"
@@ -101,6 +133,27 @@ export default function AdminTeachersPage() {
           })}
         </div>
       )}
+
+      <Dialog open={!!resetTarget} onOpenChange={open => { if (!open) { setResetTarget(null); setNewPassword('') } }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Reset password</DialogTitle>
+            <DialogDescription>
+              Set a new password for {resetTarget?.full_name || resetTarget?.username}. Tell them the new password privately; they can sign in with it straight away.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 mt-2">
+            <Input label="New password" type="password" value={newPassword} autoComplete="new-password"
+              hint="8 to 72 characters" onChange={event => setNewPassword(event.target.value)} />
+            <div className="flex justify-end gap-3">
+              <Button variant="ghost" onClick={() => { setResetTarget(null); setNewPassword('') }}>Cancel</Button>
+              <Button onClick={resetPassword} disabled={resetting || newPassword.length < 8 || newPassword.length > 72}>
+                {resetting ? 'Resetting…' : 'Reset password'}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

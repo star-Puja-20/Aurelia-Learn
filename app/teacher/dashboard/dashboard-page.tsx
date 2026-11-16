@@ -1,5 +1,5 @@
 'use client'
-import React, { useMemo } from 'react'
+import React, { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { motion } from 'framer-motion'
 import { Users, BookOpen, TrendingUp, Clock, UserPlus, BarChart3, Play, ChevronRight, Brain } from 'lucide-react'
@@ -7,10 +7,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { LevelBadge } from '@/components/ui/badge'
 import { StudentAvatar } from '@/components/ui/avatar'
-import { Progress } from '@/components/ui/progress'
-import { useTeacherData } from '@/lib/use-teacher-data'
-import { buildDashboardStats, buildStudentCards } from '@/lib/progress'
-import { formatDate, progressColor } from '@/lib/utils'
+import { formatDate } from '@/lib/utils'
+import type { DBSession, DBStudent } from '@/lib/types'
 
 function getGreeting() {
   const h = new Date().getHours()
@@ -23,7 +21,7 @@ const STAT_CARDS = [
   { label: 'Total Students',     icon: Users,      colorClass: 'text-sky-500',  bg: 'bg-sky-50',  key: 'totalStudents'    as const },
   { label: 'Sessions This Week', icon: BookOpen,   colorClass: 'text-mint-600', bg: 'bg-mint-50', key: 'sessionsThisWeek' as const },
   { label: 'Active Now',         icon: Clock,      colorClass: 'text-gold-600', bg: 'bg-gold-50', key: 'activeSessions'   as const },
-  { label: 'Avg. Progress',      icon: TrendingUp, colorClass: 'text-navy-700', bg: 'bg-navy-50', key: 'avgProgress'      as const },
+  { label: 'Completed Sessions', icon: TrendingUp, colorClass: 'text-navy-700', bg: 'bg-navy-50', key: 'completedSessions' as const },
 ]
 
 const ACTION_CARDS = [
@@ -57,14 +55,38 @@ const stagger = { hidden: {}, show: { transition: { staggerChildren: 0.07 } } }
 const fadeUp  = { hidden: { opacity: 0, y: 14 }, show: { opacity: 1, y: 0, transition: { duration: 0.35 } } }
 
 export default function DashboardPage() {
-  const { students, sessions, results, loaded, error } = useTeacherData()
-  const allCards = useMemo(() => buildStudentCards(students, sessions, results), [students, sessions, results])
-  const stats = useMemo(() => buildDashboardStats(students, sessions, allCards), [students, sessions, allCards])
-  const studentCards = allCards.filter(s => s.isActive).slice(0, 5)
-  const recentSessions = [...sessions]
-    .filter(s => s.status === 'completed')
-    .sort((a, b) => new Date(b.ended_at ?? b.created_at).getTime() - new Date(a.ended_at ?? a.created_at).getTime())
-    .slice(0, 5)
+  const [students, setStudents] = useState<DBStudent[]>([])
+  const [sessions, setSessions] = useState<DBSession[]>([])
+  const [loaded, setLoaded] = useState(false)
+
+  useEffect(() => {
+    Promise.all([
+      fetch('/api/students').then(response => response.ok ? response.json() : { students: [] }),
+      fetch('/api/sessions').then(response => response.ok ? response.json() : { sessions: [] }),
+    ])
+      .then(([studentData, sessionData]) => {
+        setStudents(studentData.students ?? [])
+        setSessions(sessionData.sessions ?? [])
+      })
+      .catch(() => { setStudents([]); setSessions([]) })
+      .finally(() => setLoaded(true))
+  }, [])
+
+  const activeStudents = students.filter(s => s.is_active)
+  const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000
+  const stats = {
+    totalStudents: activeStudents.length,
+    sessionsThisWeek: sessions.filter(s => new Date(s.created_at).getTime() >= weekAgo && s.status !== 'cancelled').length,
+    activeSessions: sessions.filter(s => s.status === 'active').length,
+    completedSessions: sessions.filter(s => s.status === 'completed').length,
+  }
+  const lastSessionByStudent = new Map<string, string>()
+  for (const session of sessions) {
+    if (!lastSessionByStudent.has(session.student_id)) lastSessionByStudent.set(session.student_id, session.created_at)
+  }
+  const studentCards = activeStudents.slice(0, 5)
+  const studentsById = new Map(students.map(s => [s.id, s]))
+  const recentSessions = sessions.filter(s => s.status === 'completed').slice(0, 5)
 
   return (
     <div className="p-6 lg:p-8 max-w-7xl mx-auto">
@@ -87,9 +109,7 @@ export default function DashboardPage() {
                   <div className={`w-10 h-10 rounded-xl ${s.bg} flex items-center justify-center mb-3`}>
                     <Icon className={`h-5 w-5 ${s.colorClass}`} />
                   </div>
-                  <p className="font-display text-3xl text-navy-800">
-                    {s.key === 'avgProgress' ? `${value}%` : value}
-                  </p>
+                  <p className="font-display text-3xl text-navy-800">{loaded ? value : '–'}</p>
                   <p className="text-xs text-gray-500 mt-0.5">{s.label}</p>
                 </CardContent>
               </Card>
@@ -153,28 +173,21 @@ export default function DashboardPage() {
               </div>
             </CardHeader>
             <CardContent className="p-0">
-              {!loaded && <p className="px-6 py-8 text-center text-sm text-gray-400">Loading…</p>}
-              {loaded && error && <p className="px-6 py-8 text-center text-sm text-coral-600">Could not load your students. Please refresh.</p>}
-              {loaded && !error && studentCards.length === 0 && (
-                <div className="px-6 py-8 text-center text-sm text-gray-400">
-                  <p className="font-display text-lg text-gray-500 mb-1">No students yet</p>
-                  <Link href="/teacher/students/new" className="font-semibold text-sky-500 hover:underline">Add your first student</Link>
-                </div>
+              {loaded && studentCards.length === 0 && (
+                <p className="px-6 py-8 text-center text-sm text-gray-400">No students yet. Add your first child to get started.</p>
               )}
               {studentCards.map(s => (
                 <Link key={s.id} href={`/teacher/students/${s.id}`} className="block">
                   <div className="flex items-center gap-3 px-6 py-3 hover:bg-gray-50 transition-colors border-b border-gray-50 last:border-0">
-                    <StudentAvatar emoji={s.avatarEmoji} color={s.avatarColor} name={s.fullName} />
+                    <StudentAvatar emoji={s.avatar_emoji} color={s.avatar_color} name={s.full_name} />
                     <div className="flex-1 min-w-0">
-                      <p className="font-semibold text-navy-800 text-sm truncate">{s.fullName}</p>
+                      <p className="font-semibold text-navy-800 text-sm truncate">{s.full_name}</p>
                       <div className="flex items-center gap-2 mt-0.5">
-                        <LevelBadge level={s.currentLevel} />
-                        <span className="text-xs text-gray-400">{s.lastSessionDate ? formatDate(s.lastSessionDate, 'relative') : 'No sessions'}</span>
+                        <LevelBadge level={s.current_level} />
+                        <span className="text-xs text-gray-400">
+                          {lastSessionByStudent.has(s.id) ? formatDate(lastSessionByStudent.get(s.id)!, 'relative') : 'No sessions'}
+                        </span>
                       </div>
-                    </div>
-                    <div className="text-right flex-shrink-0">
-                      <p className="text-sm font-bold" style={{ color: progressColor(s.progressPercent) }}>{s.progressPercent}%</p>
-                      <Progress value={s.progressPercent} className="w-16 mt-1 h-1.5" indicatorColor={progressColor(s.progressPercent)} />
                     </div>
                   </div>
                 </Link>
@@ -194,11 +207,11 @@ export default function DashboardPage() {
               </div>
             </CardHeader>
             <CardContent className="p-0">
-              {loaded && !error && recentSessions.length === 0 && (
-                <p className="px-6 py-8 text-center text-sm text-gray-400">No completed sessions yet</p>
+              {loaded && recentSessions.length === 0 && (
+                <p className="px-6 py-8 text-center text-sm text-gray-400">Completed sessions will appear here.</p>
               )}
               {recentSessions.map(session => {
-                const student = students.find(s => s.id === session.student_id)
+                const student = studentsById.get(session.student_id)
                 if (!student) return null
                 return (
                   <Link key={session.id} href={`/teacher/students/${student.id}`} className="block">

@@ -1,12 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient as createServerClient } from '@/lib/supabase/server'
 import { getAuthenticatedTeacherWorkspace } from '@/lib/server-auth'
-import { isLevel, isUuid, parseIsoDate } from '@/lib/input-validation'
 import { allowRequest } from '@/lib/rate-limit'
+import { isIsoDate, isLevel, isSessionStatus, isUuid } from '@/lib/validation'
 
-const MAX_PLAN_LENGTH = 20000
 const SESSION_COLUMNS = 'id, teacher_id, student_id, status, level, ai_plan, teacher_edits, quality_rating, started_at, ended_at, created_at'
+const MAX_TEXT = 8000
+
+function tooMany(userId: string) {
+  return !allowRequest(`session-write:${userId}`, 60, 60_000)
+}
 
 export async function GET(request: NextRequest) {
   try {
@@ -14,17 +17,19 @@ export async function GET(request: NextRequest) {
     if (!user) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 })
 
     const studentId = request.nextUrl.searchParams.get('studentId')
+    if (studentId && !isUuid(studentId)) {
+      return NextResponse.json({ error: 'Invalid student' }, { status: 400 })
+    }
+
     const supabase = await createServerClient()
     let query = supabase
       .from('sessions')
       .select(SESSION_COLUMNS)
       .eq('teacher_id', user.id)
       .order('created_at', { ascending: false })
+      .limit(500)
 
-    if (studentId) {
-      if (!isUuid(studentId)) return NextResponse.json({ error: 'Invalid student' }, { status: 400 })
-      query = query.eq('student_id', studentId)
-    }
+    if (studentId) query = query.eq('student_id', studentId)
 
     const { data, error } = await query
     if (error) throw error
@@ -39,24 +44,21 @@ export async function POST(request: NextRequest) {
   try {
     const user = await getAuthenticatedTeacherWorkspace()
     if (!user) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 })
-    if (!allowRequest(`sessions-write:${user.id}`, 60, 60_000)) {
-      return NextResponse.json({ error: 'Too many requests' }, { status: 429 })
-    }
+    if (tooMany(user.id)) return NextResponse.json({ error: 'Too many requests. Please wait a moment.' }, { status: 429 })
 
-    const body = await request.json()
-    const { studentId, level, status = 'planned', startedAt, endedAt, teacherEdits, aiPlan } = body
-    const started = startedAt == null ? null : parseIsoDate(startedAt)
-    const ended = endedAt == null ? null : parseIsoDate(endedAt)
-    if (!isUuid(studentId) || !isLevel(level) ||
-      !['planned', 'active', 'completed', 'cancelled'].includes(status) ||
-      (startedAt != null && !started) || (endedAt != null && !ended) ||
-      (teacherEdits != null && (typeof teacherEdits !== 'string' || teacherEdits.length > MAX_PLAN_LENGTH)) ||
-      (aiPlan != null && (typeof aiPlan !== 'string' || aiPlan.length > MAX_PLAN_LENGTH))) {
+    const body = await request.json().catch(() => null)
+    const { studentId, level, status = 'planned', startedAt, endedAt, teacherEdits, aiPlan } = body ?? {}
+    if (!isUuid(studentId) || !isLevel(level) || !isSessionStatus(status) ||
+      (startedAt !== undefined && startedAt !== null && !isIsoDate(startedAt)) ||
+      (endedAt !== undefined && endedAt !== null && !isIsoDate(endedAt)) ||
+      (teacherEdits !== undefined && teacherEdits !== null && (typeof teacherEdits !== 'string' || teacherEdits.length > MAX_TEXT)) ||
+      (aiPlan !== undefined && aiPlan !== null && (typeof aiPlan !== 'string' || aiPlan.length > MAX_TEXT))) {
       return NextResponse.json({ error: 'Missing session details' }, { status: 400 })
     }
 
-    const admin = createAdminClient()
-    const { data: student } = await admin
+    // User-scoped client: RLS also enforces that the student belongs to this teacher.
+    const supabase = await createServerClient()
+    const { data: student } = await supabase
       .from('students')
       .select('id')
       .eq('id', studentId)
@@ -64,7 +66,7 @@ export async function POST(request: NextRequest) {
       .maybeSingle()
     if (!student) return NextResponse.json({ error: 'Student not found' }, { status: 404 })
 
-    const { data: session, error } = await admin
+    const { data: session, error } = await supabase
       .from('sessions')
       .insert({
         teacher_id: user.id,
@@ -73,8 +75,8 @@ export async function POST(request: NextRequest) {
         level,
         ai_plan: typeof aiPlan === 'string' ? aiPlan : null,
         teacher_edits: typeof teacherEdits === 'string' ? teacherEdits : null,
-        started_at: started,
-        ended_at: ended,
+        started_at: typeof startedAt === 'string' ? startedAt : null,
+        ended_at: typeof endedAt === 'string' ? endedAt : null,
       })
       .select(SESSION_COLUMNS)
       .single()
@@ -87,53 +89,51 @@ export async function POST(request: NextRequest) {
   }
 }
 
-// Complete a session, rate it, or save the AI plan and the teacher's edits to it.
+// Complete / cancel a session, rate it, or save its plan and teacher edits.
 export async function PATCH(request: NextRequest) {
   try {
     const user = await getAuthenticatedTeacherWorkspace()
     if (!user) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 })
-    if (!allowRequest(`sessions-write:${user.id}`, 60, 60_000)) {
-      return NextResponse.json({ error: 'Too many requests' }, { status: 429 })
-    }
+    if (tooMany(user.id)) return NextResponse.json({ error: 'Too many requests. Please wait a moment.' }, { status: 429 })
 
-    let body: Record<string, unknown>
-    try {
-      body = await request.json()
-    } catch {
-      return NextResponse.json({ error: 'Invalid request' }, { status: 400 })
+    const body = await request.json().catch(() => null)
+    const { sessionId, status, qualityRating, aiPlan, teacherEdits } = body ?? {}
+    if (!isUuid(sessionId) ||
+      (status !== undefined && !isSessionStatus(status)) ||
+      (qualityRating !== undefined && (!Number.isInteger(qualityRating) || qualityRating < 1 || qualityRating > 5)) ||
+      (aiPlan !== undefined && aiPlan !== null && (typeof aiPlan !== 'string' || aiPlan.length > MAX_TEXT)) ||
+      (teacherEdits !== undefined && teacherEdits !== null && (typeof teacherEdits !== 'string' || teacherEdits.length > MAX_TEXT))) {
+      return NextResponse.json({ error: 'Invalid session details' }, { status: 400 })
     }
-
-    const { sessionId, status, endedAt, qualityRating, teacherEdits, aiPlan } = body
-    const updates: Record<string, unknown> = {}
-
-    if (!isUuid(sessionId)) return NextResponse.json({ error: 'Invalid session' }, { status: 400 })
-    if (status !== undefined) {
-      if (typeof status !== 'string' || !['planned', 'active', 'completed', 'cancelled'].includes(status)) {
-        return NextResponse.json({ error: 'Invalid status' }, { status: 400 })
-      }
-      updates.status = status
-    }
-    if (endedAt !== undefined) {
-      const ended = parseIsoDate(endedAt)
-      if (!ended) return NextResponse.json({ error: 'Invalid end time' }, { status: 400 })
-      updates.ended_at = ended
-    }
-    if (qualityRating !== undefined) {
-      if (!Number.isInteger(qualityRating) || (qualityRating as number) < 1 || (qualityRating as number) > 5) {
-        return NextResponse.json({ error: 'Invalid rating' }, { status: 400 })
-      }
-      updates.quality_rating = qualityRating
-    }
-    for (const [key, column, value] of [['teacherEdits', 'teacher_edits', teacherEdits], ['aiPlan', 'ai_plan', aiPlan]] as const) {
-      if (value === undefined) continue
-      if (typeof value !== 'string' || value.length > MAX_PLAN_LENGTH) {
-        return NextResponse.json({ error: `Invalid ${key}` }, { status: 400 })
-      }
-      updates[column] = value
-    }
-    if (Object.keys(updates).length === 0) return NextResponse.json({ error: 'Nothing to update' }, { status: 400 })
 
     const supabase = await createServerClient()
+    const { data: existing, error: lookupError } = await supabase
+      .from('sessions')
+      .select('id, status')
+      .eq('id', sessionId)
+      .eq('teacher_id', user.id)
+      .maybeSingle()
+    if (lookupError) throw lookupError
+    if (!existing) return NextResponse.json({ error: 'Session not found' }, { status: 404 })
+
+    const nextStatus = status ?? existing.status
+    if (qualityRating !== undefined && nextStatus !== 'completed') {
+      return NextResponse.json({ error: 'Only completed sessions can be rated' }, { status: 400 })
+    }
+
+    const updates: Record<string, string | number | null> = {}
+    if (status !== undefined) {
+      updates.status = status
+      if (status === 'active' && existing.status !== 'active') updates.started_at = new Date().toISOString()
+      if (status === 'completed' || status === 'cancelled') updates.ended_at = new Date().toISOString()
+    }
+    if (qualityRating !== undefined) updates.quality_rating = qualityRating
+    if (aiPlan !== undefined) updates.ai_plan = aiPlan
+    if (teacherEdits !== undefined) updates.teacher_edits = teacherEdits
+    if (Object.keys(updates).length === 0) {
+      return NextResponse.json({ error: 'No changes provided' }, { status: 400 })
+    }
+
     const { data: session, error } = await supabase
       .from('sessions')
       .update(updates)
@@ -141,7 +141,6 @@ export async function PATCH(request: NextRequest) {
       .eq('teacher_id', user.id)
       .select(SESSION_COLUMNS)
       .maybeSingle()
-
     if (error) throw error
     if (!session) return NextResponse.json({ error: 'Session not found' }, { status: 404 })
     return NextResponse.json({ session })

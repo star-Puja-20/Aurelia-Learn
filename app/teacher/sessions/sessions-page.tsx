@@ -45,9 +45,26 @@ export default function SessionsPage() {
   async function handleCreate() {
     if (!selStudent) { toast.error('Choose a student first'); return }
     setCreating(true)
-    setNewOpen(false)
-    router.push(`/teacher/ai-centre?studentId=${selStudent}&level=${selLevel}`)
-    setCreating(false)
+    try {
+      const response = await fetch('/api/sessions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          studentId: selStudent,
+          level: selLevel,
+          status: 'active',
+          startedAt: new Date().toISOString(),
+        }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? 'Unable to start the session')
+      setNewOpen(false)
+      router.push(`/teacher/ai-centre?studentId=${selStudent}&sessionId=${result.session.id}`)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to start the session')
+    } finally {
+      setCreating(false)
+    }
   }
 
   return (
@@ -139,7 +156,7 @@ export default function SessionsPage() {
               </Select>
             </div>
             <Button onClick={handleCreate} disabled={creating} className="w-full">
-              {creating ? 'Creating…' : 'Create Session & Generate AI Plan'}
+              {creating ? 'Starting…' : 'Start session'}
             </Button>
           </div>
         </DialogContent>

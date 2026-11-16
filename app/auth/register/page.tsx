@@ -1,7 +1,6 @@
 'use client'
 import React, { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import Link from 'next/link'
 import { motion } from 'framer-motion'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -14,9 +13,9 @@ import { Eye, EyeOff } from 'lucide-react'
 import { normalizeUsername, USERNAME_PATTERN } from '@/lib/auth-validation'
 
 const schema = z.object({
-  fullName: z.string().min(2, 'Enter your full name').max(100, 'At most 100 characters'),
+  fullName: z.string().min(2, 'Enter your full name'),
   username: z.string().trim().regex(USERNAME_PATTERN, 'Use 3-30 letters, numbers, underscores, or hyphens'),
-  password: z.string().min(8, 'At least 8 characters').max(72, 'At most 72 characters'),
+  password: z.string().min(8, 'At least 8 characters'),
   confirm: z.string(),
   consent: z.literal(true, { errorMap: () => ({ message: 'Please agree before creating your account' }) }),
 }).refine(d => d.password === d.confirm, { message: 'Passwords do not match', path: ['confirm'] })
@@ -112,7 +111,7 @@ export default function RegisterPage() {
                 <input type="checkbox" className="mt-1 h-4 w-4 accent-sky-500" {...register('consent')} />
                 <span>
                   I agree that Aurelia Learn may store my account details, teacher observations, and learning data to provide and improve the service.
-                  <span className="block text-xs text-gray-500 mt-1">You can request access to or deletion of your data. Read the <Link href="/legal/privacy" target="_blank" rel="noopener" className="underline">Privacy Policy</Link> and <Link href="/legal/terms" target="_blank" rel="noopener" className="underline">Terms &amp; Conditions</Link>.</span>
+                  <span className="block text-xs text-gray-400 mt-1">You can request access to or deletion of your data.</span>
                 </span>
               </label>
               {errors.consent?.message && <p className="text-sm text-coral-600">{errors.consent.message}</p>}

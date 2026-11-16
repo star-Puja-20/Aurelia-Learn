@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient as createServerClient } from '@/lib/supabase/server'
 import { getAuthenticatedTeacherWorkspace } from '@/lib/server-auth'
-import { isUuid } from '@/lib/input-validation'
 import { allowRequest } from '@/lib/rate-limit'
+import { isUuid } from '@/lib/validation'
 
-const COLUMNS = 'id, session_id, teacher_id, student_id, content, created_at, updated_at'
+const NOTE_COLUMNS = 'id, session_id, teacher_id, student_id, content, created_at, updated_at'
+const MAX_NOTE_LENGTH = 4000
 
-// Notes are private: every query is limited to the signed-in teacher's own rows.
+// Notes are private to the teacher who wrote them.
 export async function GET(request: NextRequest) {
   try {
     const user = await getAuthenticatedTeacherWorkspace()
@@ -18,12 +19,11 @@ export async function GET(request: NextRequest) {
     const supabase = await createServerClient()
     const { data, error } = await supabase
       .from('teacher_notes')
-      .select(COLUMNS)
+      .select(NOTE_COLUMNS)
       .eq('teacher_id', user.id)
       .eq('student_id', studentId)
       .order('created_at', { ascending: false })
       .limit(500)
-
     if (error) throw error
     return NextResponse.json({ notes: data ?? [] })
   } catch (error) {
@@ -36,20 +36,14 @@ export async function POST(request: NextRequest) {
   try {
     const user = await getAuthenticatedTeacherWorkspace()
     if (!user) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 })
-    if (!allowRequest(`notes-write:${user.id}`, 30, 60_000)) {
-      return NextResponse.json({ error: 'Too many requests' }, { status: 429 })
+    if (!allowRequest(`note-write:${user.id}`, 40, 60_000)) {
+      return NextResponse.json({ error: 'Too many requests. Please wait a moment.' }, { status: 429 })
     }
 
-    let body: Record<string, unknown>
-    try {
-      body = await request.json()
-    } catch {
-      return NextResponse.json({ error: 'Invalid request' }, { status: 400 })
-    }
-
-    const { studentId, sessionId, content } = body
-    if (!isUuid(studentId) || typeof content !== 'string' || content.trim().length < 1 || content.length > 4000 ||
-      (sessionId != null && !isUuid(sessionId))) {
+    const body = await request.json().catch(() => null)
+    const { studentId, content, sessionId } = body ?? {}
+    if (!isUuid(studentId) || typeof content !== 'string' || !content.trim() || content.length > MAX_NOTE_LENGTH ||
+      (sessionId !== undefined && sessionId !== null && !isUuid(sessionId))) {
       return NextResponse.json({ error: 'Invalid note' }, { status: 400 })
     }
 
@@ -73,14 +67,18 @@ export async function POST(request: NextRequest) {
       if (!session) return NextResponse.json({ error: 'Session not found' }, { status: 404 })
     }
 
-    const { data, error } = await supabase
+    const { data: note, error } = await supabase
       .from('teacher_notes')
-      .insert({ teacher_id: user.id, student_id: studentId, session_id: sessionId ?? null, content: content.trim() })
-      .select(COLUMNS)
+      .insert({
+        teacher_id: user.id,
+        student_id: studentId,
+        session_id: sessionId ?? null,
+        content: content.trim(),
+      })
+      .select(NOTE_COLUMNS)
       .single()
-
     if (error) throw error
-    return NextResponse.json({ note: data }, { status: 201 })
+    return NextResponse.json({ note }, { status: 201 })
   } catch (error) {
     console.error('[Notes POST]', error)
     return NextResponse.json({ error: 'Unable to save note' }, { status: 500 })
