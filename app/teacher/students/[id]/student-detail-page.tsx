@@ -1,6 +1,7 @@
 'use client'
 import React, { useEffect, useState } from 'react'
-import { useParams, useRouter } from 'next/navigation'
+import Link from 'next/link'
+import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { motion } from 'framer-motion'
 import { ArrowLeft, Edit3, Plus, Star, Brain, Save, Loader2, TrendingUp, Check, Play, Trash2 } from 'lucide-react'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
@@ -57,6 +58,8 @@ export default function StudentDetailPage() {
       .then(result => setResults(result.results ?? []))
       .catch(() => setResults([]))
   }, [studentId])
+  const requestedTab = useSearchParams().get('tab')
+  const initialTab = ['overview', 'notes', 'practice', 'ai-plan'].includes(requestedTab ?? '') ? (requestedTab as string) : 'overview'
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [startingPractice, setStartingPractice] = useState(false)
@@ -210,6 +213,14 @@ export default function StudentDetailPage() {
     if (!student || startingPractice) return
     setStartingPractice(true)
     try {
+      const learnerLogin = await fetch('/api/student/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ studentId }),
+      })
+      const learnerLoginResult = await learnerLogin.json()
+      if (!learnerLogin.ok) throw new Error(learnerLoginResult.error ?? 'Unable to start learner access')
+
       const response = await fetch('/api/sessions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -299,6 +310,22 @@ export default function StudentDetailPage() {
     }
   }
 
+  async function markSessionDone(sessionId: string) {
+    try {
+      const response = await fetch('/api/sessions', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId, status: 'completed' }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? 'Unable to update the session')
+      setSavedSessions(list => list.map(item => item.id === result.session.id ? result.session : item))
+      toast.success('Session marked as completed.')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to update the session')
+    }
+  }
+
   async function rateSession(sessionId: string, rating: number) {
     try {
       const response = await fetch('/api/sessions', {
@@ -368,7 +395,7 @@ export default function StudentDetailPage() {
       </motion.div>
 
       {/* Tabs */}
-      <Tabs defaultValue="overview">
+      <Tabs defaultValue={initialTab}>
         <TabsList className="mb-6">
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="notes">Notes ({localNotes.length})</TabsTrigger>
@@ -405,10 +432,17 @@ export default function StudentDetailPage() {
                             <Star key={i} className={`h-3 w-3 ${i < session.quality_rating! ? 'text-gold-500 fill-gold-500' : 'text-gray-200'}`} />
                           ))}
                         </div>
-                      ) : session.status === 'completed' && (
+                      ) : session.status === 'completed' ? (
                         <button onClick={() => { setSelectedSessionId(session.id); setRatingDialog(true) }}
                           className="text-xs text-sky-500 font-semibold hover:underline">Rate</button>
-                      )}
+                      ) : session.status === 'active' ? (
+                        <div className="flex items-center gap-3">
+                          <Link href={`/student/learn?studentId=${studentId}&sessionId=${session.id}`}
+                            className="text-xs text-sky-500 font-semibold hover:underline">Continue</Link>
+                          <button onClick={() => markSessionDone(session.id)}
+                            className="text-xs text-gray-500 font-semibold hover:underline">Mark done</button>
+                        </div>
+                      ) : null}
                     </div>
                   ))
               )}

@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ reply: createLocalReply(studentName, level, message), source: 'local' })
     }
 
-    const model = process.env.GEMINI_MODEL ?? 'gemini-2.0-flash'
+    const model = process.env.GEMINI_MODEL ?? 'gemini-3.6-flash'
     const response = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
       {

@@ -26,7 +26,6 @@ export interface DBStudent {
   id: string
   teacher_id: string
   full_name: string
-  pin: string               // 4-digit, stored hashed in prod
   current_level: LearningLevel
   avatar_emoji: string
   avatar_color: string      // hex colour for avatar background

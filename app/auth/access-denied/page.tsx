@@ -34,12 +34,14 @@ export default function AccessDeniedPage({
               Try again
             </a>
           )}
-          <a
-            href="/auth/signout"
-            className="inline-flex justify-center rounded-xl border border-gray-200 text-gray-600 font-semibold px-4 py-2.5 text-sm hover:bg-gray-50 transition-colors"
-          >
-            Sign out
-          </a>
+          <form action="/auth/signout" method="post">
+            <button
+              type="submit"
+              className="w-full inline-flex justify-center rounded-xl border border-gray-200 text-gray-600 font-semibold px-4 py-2.5 text-sm hover:bg-gray-50 transition-colors"
+            >
+              Sign out
+            </button>
+          </form>
           <Link href="/" className="text-xs text-gray-400 hover:text-gray-600 mt-2">
             Back to home
           </Link>

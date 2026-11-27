@@ -4,8 +4,9 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { Star, ChevronRight, ChevronLeft, Volume2, Home, RotateCcw, Check, X } from 'lucide-react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { toast } from 'sonner'
-import { ALPHABET_DATA, WORD_CATEGORIES, SENTENCE_PATTERNS, STORIES } from '@/lib/constants'
-import type { DBStudent, LearningLevel } from '@/lib/types'
+import { ALPHABET_DATA, WORD_CATEGORIES, STORIES } from '@/lib/constants'
+import { ExerciseRunner } from '@/components/learn/exercise-runner'
+import type { DBExerciseResult, DBStudent, LearningLevel } from '@/lib/types'
 
 function speak(text: string) {
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -29,9 +30,30 @@ function ProgressDots({ total, current, color = '#4FC3F7' }: { total: number; cu
   )
 }
 
+// Picks `size` items starting after the ones this student has already practised,
+// wrapping around, so repeat sessions move on to new content.
+function rotateSlice<T>(all: T[], offset: number, size: number): T[] {
+  if (all.length === 0) return []
+  const start = (offset * size) % all.length
+  return Array.from({ length: Math.min(size, all.length) }, (_, i) => all[(start + i) % all.length])
+}
+
+const SENTENCE_ITEMS = [
+  { pattern: 'I am ___', options: ['happy', 'running', 'quickly', 'apple'], answer: 'happy', emoji: '😊' },
+  { pattern: 'I can ___', options: ['swim', 'blue', 'said', 'table'], answer: 'swim', emoji: '🏊' },
+  { pattern: 'The cat is ___', options: ['big', 'running', 'ate', 'when'], answer: 'big', emoji: '🐱' },
+  { pattern: 'I like to ___', options: ['draw', 'quickly', 'apple', 'the'], answer: 'draw', emoji: '🎨' },
+  { pattern: 'She has a ___', options: ['book', 'running', 'happy', 'and'], answer: 'book', emoji: '📚' },
+  { pattern: 'The dog can ___', options: ['run', 'blue', 'under', 'apple'], answer: 'run', emoji: '🐶' },
+  { pattern: 'I see a ___', options: ['bird', 'quickly', 'and', 'happy'], answer: 'bird', emoji: '🐦' },
+  { pattern: 'We eat ___', options: ['lunch', 'blue', 'running', 'under'], answer: 'lunch', emoji: '🍽️' },
+  { pattern: 'The sun is ___', options: ['hot', 'ate', 'table', 'when'], answer: 'hot', emoji: '☀️' },
+  { pattern: 'My mum can ___', options: ['cook', 'happy', 'apple', 'under'], answer: 'cook', emoji: '🍳' },
+]
+
 // ── Letter exercise ──────────────────────────────────────────
-function LetterExercise({ onDone }: { onDone: (stars: number) => void }) {
-  const letters = ALPHABET_DATA.slice(0, 6)
+function LetterExercise({ onDone, offset }: { onDone: (stars: number) => void; offset: number }) {
+  const letters = rotateSlice(ALPHABET_DATA, offset, 6)
   const [idx, setIdx] = useState(0)
   const [visible, setVisible] = useState(true)
 
@@ -77,9 +99,8 @@ function LetterExercise({ onDone }: { onDone: (stars: number) => void }) {
 }
 
 // ── Word flashcard exercise ──────────────────────────────────
-function WordExercise({ onDone }: { onDone: (stars: number) => void }) {
-  const entries = Object.entries(WORD_CATEGORIES).slice(0, 2).flatMap(([, cat]) => cat.words.slice(0, 3))
-  const words = entries.slice(0, 6)
+function WordExercise({ onDone, offset }: { onDone: (stars: number) => void; offset: number }) {
+  const words = rotateSlice(Object.values(WORD_CATEGORIES).flatMap(cat => cat.words), offset, 6)
   const [idx, setIdx] = useState(0)
   const [flipped, setFlipped] = useState(false)
   const emojiMap: Record<string, string> = {
@@ -126,14 +147,8 @@ function WordExercise({ onDone }: { onDone: (stars: number) => void }) {
 }
 
 // ── Sentence exercise (fill-in-the-blank) ───────────────────
-function SentenceExercise({ onDone }: { onDone: (stars: number) => void }) {
-  const items = [
-    { pattern: 'I am ___', options: ['happy', 'running', 'quickly', 'apple'], answer: 'happy', emoji: '😊' },
-    { pattern: 'I can ___', options: ['swim', 'blue', 'said', 'table'], answer: 'swim', emoji: '🏊' },
-    { pattern: 'The cat is ___', options: ['big', 'running', 'ate', 'when'], answer: 'big', emoji: '🐱' },
-    { pattern: 'I like to ___', options: ['draw', 'quickly', 'apple', 'the'], answer: 'draw', emoji: '🎨' },
-    { pattern: 'She has a ___', options: ['book', 'running', 'happy', 'and'], answer: 'book', emoji: '📚' },
-  ]
+function SentenceExercise({ onDone, offset }: { onDone: (stars: number) => void; offset: number }) {
+  const items = rotateSlice(SENTENCE_ITEMS, offset, 5)
   const [idx, setIdx] = useState(0)
   const [chosen, setChosen] = useState<string | null>(null)
   const [correct, setCorrect] = useState(0)
@@ -151,7 +166,8 @@ function SentenceExercise({ onDone }: { onDone: (stars: number) => void }) {
     setChosen(null)
     if (idx < items.length - 1) setIdx(i => i + 1)
     else {
-      const stars = correct + (chosen === item.answer ? 1 : 0) >= 4 ? 3 : correct >= 3 ? 2 : 1
+      const finalCorrect = correct + (chosen === item.answer ? 1 : 0)
+      const stars = finalCorrect >= 4 ? 3 : finalCorrect >= 3 ? 2 : 1
       onDone(stars)
     }
   }
@@ -194,8 +210,8 @@ function SentenceExercise({ onDone }: { onDone: (stars: number) => void }) {
 }
 
 // ── Story reader exercise ────────────────────────────────────
-function StoryExercise({ onDone }: { onDone: (stars: number) => void }) {
-  const story = STORIES[0]
+function StoryExercise({ onDone, offset }: { onDone: (stars: number) => void; offset: number }) {
+  const story = STORIES[offset % STORIES.length]
   const [page, setPage] = useState(-1) // -1 = cover
   const [quizIdx, setQuizIdx] = useState(0)
   const [answers, setAnswers] = useState<string[]>([])
@@ -338,6 +354,7 @@ function LearnContent() {
   const [activity, setActivity] = useState<Activity>('home')
   const [stars, setStars] = useState(0)
   const [studentName, setStudentName] = useState('')
+  const [offsets, setOffsets] = useState<Record<string, number>>({ letter: 0, word: 0, sentence: 0, story: 0 })
 
   useEffect(() => {
     if (!studentId) return
@@ -347,19 +364,43 @@ function LearnContent() {
       .catch(() => setStudentName(''))
   }, [studentId])
 
+  // Start each activity after the rounds this student has already completed.
+  useEffect(() => {
+    if (!studentId) return
+    fetch(`/api/exercise-results?studentId=${encodeURIComponent(studentId)}`)
+      .then(response => response.ok ? response.json() : { results: [] })
+      .then(result => {
+        const counts: Record<string, number> = { letter: 0, word: 0, sentence: 0, story: 0 }
+        for (const item of (result.results ?? []) as DBExerciseResult[]) counts[item.activity] = (counts[item.activity] ?? 0) + 1
+        setOffsets(counts)
+      })
+      .catch(() => undefined)
+  }, [studentId])
+
   // Results are saved only when the page was opened for a specific student.
-  async function finish(s: number) {
+  async function finish(result: number | { exerciseSetId: string; answers: { questionId: string; answer: unknown }[] }) {
     const finishedActivity = activity
-    setStars(s)
+    setStars(typeof result === 'number' ? result : 1)
     setActivity('complete')
-    if (!studentId || finishedActivity === 'home' || finishedActivity === 'complete') return
+    if (finishedActivity !== 'home' && finishedActivity !== 'complete') {
+      setOffsets(current => ({ ...current, [finishedActivity]: (current[finishedActivity] ?? 0) + 1 }))
+    }
+    if (!studentId || !sessionId || finishedActivity === 'home' || finishedActivity === 'complete' || typeof result === 'number') return
     try {
       const response = await fetch('/api/exercise-results', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ studentId, sessionId: sessionId ?? undefined, activity: finishedActivity, stars: s }),
+        body: JSON.stringify({
+          sessionId,
+          activity: finishedActivity,
+          exerciseSetId: result.exerciseSetId,
+          answers: result.answers,
+          submissionId: crypto.randomUUID(),
+        }),
       })
       if (!response.ok) throw new Error('save failed')
+      const saved = await response.json()
+      if (Number.isInteger(saved.score?.stars)) setStars(saved.score.stars)
     } catch {
       toast.error('This result could not be saved. Tell your teacher.')
     }
@@ -405,6 +446,7 @@ function LearnContent() {
                 <div className="text-center">
                   <div className="text-5xl mb-3">⭐</div>
                   <h1 className="font-display text-3xl text-white drop-shadow">What shall we learn?</h1>
+                  <p className="text-white/80 text-sm mt-2">Pick an activity. Tap a speaker button to hear it read aloud.</p>
                 </div>
                 <div className="grid grid-cols-2 gap-3 w-full">
                   {ACTIVITIES.map(act => (
@@ -422,28 +464,28 @@ function LearnContent() {
             {activity === 'letter' && (
               <motion.div key="letter" initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -30 }}>
                 <h2 className="font-display text-2xl text-white drop-shadow text-center mb-6">Letters 🔤</h2>
-                <LetterExercise onDone={finish} />
+                <ExerciseRunner setId="letter-reading-a" onDone={finish} />
               </motion.div>
             )}
 
             {activity === 'word' && (
               <motion.div key="word" initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -30 }}>
                 <h2 className="font-display text-2xl text-white drop-shadow text-center mb-6">Word Cards 📝</h2>
-                <WordExercise onDone={finish} />
+                <ExerciseRunner setId="word-reading-a" onDone={finish} />
               </motion.div>
             )}
 
             {activity === 'sentence' && (
               <motion.div key="sentence" initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -30 }}>
                 <h2 className="font-display text-2xl text-white drop-shadow text-center mb-6">Sentences 💬</h2>
-                <SentenceExercise onDone={finish} />
+                <ExerciseRunner setId="sentence-reading-a" onDone={finish} />
               </motion.div>
             )}
 
             {activity === 'story' && (
               <motion.div key="story" initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -30 }}>
                 <h2 className="font-display text-2xl text-white drop-shadow text-center mb-4">Story Time 📖</h2>
-                <StoryExercise onDone={finish} />
+                <ExerciseRunner setId="story-reading-a" onDone={finish} />
               </motion.div>
             )}
 

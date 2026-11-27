@@ -88,6 +88,8 @@ export default function DashboardPage() {
   const studentsById = new Map(students.map(s => [s.id, s]))
   const recentSessions = sessions.filter(s => s.status === 'completed').slice(0, 5)
 
+  const showGuide = loaded && students.length === 0
+
   return (
     <div className="p-6 lg:p-8 max-w-7xl mx-auto">
       {/* Header */}
@@ -95,6 +97,21 @@ export default function DashboardPage() {
         <h1 className="font-display text-3xl text-navy-800">{getGreeting()}! 👋</h1>
         <p className="text-gray-500 mt-1">Here&apos;s what&apos;s happening with your students today.</p>
       </motion.div>
+
+      {showGuide && (
+        <Card className="mb-8 border-sky-100 bg-sky-50/50">
+          <CardContent className="p-6">
+            <h2 className="font-display text-xl text-navy-800 mb-1">Welcome! Here is how to start</h2>
+            <p className="text-sm text-gray-500 mb-4">It takes about two minutes to set up your first lesson.</p>
+            <ol className="space-y-3 text-sm text-gray-700 mb-5">
+              <li className="flex gap-3"><span className="font-bold text-sky-600">1.</span><span><strong>Add a student.</strong> A first name or nickname is enough. Please do not enter surnames, addresses or sensitive details.</span></li>
+              <li className="flex gap-3"><span className="font-bold text-sky-600">2.</span><span><strong>Open the student and press Start practice.</strong> Do the activities together on screen: letters, words, sentences or a story.</span></li>
+              <li className="flex gap-3"><span className="font-bold text-sky-600">3.</span><span><strong>Press End &amp; exit, then add a short note.</strong> The next volunteer will see what went well and what to try next.</span></li>
+            </ol>
+            <Link href="/teacher/students/new"><Button className="gap-2">Add your first student</Button></Link>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Stats */}
       <motion.div variants={stagger} initial="hidden" animate="show"

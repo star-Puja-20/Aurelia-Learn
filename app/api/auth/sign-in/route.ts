@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { normalizeUsername, USERNAME_PATTERN } from '@/lib/auth-validation'
+import { allowRequest, clientIp } from '@/lib/rate-limit'
 
 export async function POST(request: NextRequest) {
   try {
@@ -15,6 +16,9 @@ export async function POST(request: NextRequest) {
 
     const username = normalizeUsername(identifier)
     if (!USERNAME_PATTERN.test(username)) return NextResponse.json({ error: 'Enter a valid username.' }, { status: 400 })
+    if (!allowRequest(`auth-login:${clientIp(request)}:${username}`, 8, 10 * 60_000)) {
+      return NextResponse.json({ error: 'Too many sign-in attempts. Please wait a few minutes.' }, { status: 429 })
+    }
 
     const admin = createAdminClient()
     const authEmail = `${username}@accounts.aurelialearn.internal`

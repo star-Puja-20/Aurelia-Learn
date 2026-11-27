@@ -5,7 +5,9 @@ export const STUDENT_SESSION_COOKIE = 'aurelia_student'
 export const STUDENT_SESSION_MAX_AGE = 60 * 60 * 12
 
 function getSigningKey() {
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY
+  // Keep learner-cookie signing independent from the Supabase service-role key.
+  // The fallback preserves existing deployments until LEARNER_SESSION_SECRET is set.
+  const key = process.env.LEARNER_SESSION_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY
   if (!key) throw new Error('Student session signing key is not configured.')
   return key
 }

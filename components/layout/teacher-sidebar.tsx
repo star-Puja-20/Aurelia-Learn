@@ -83,7 +83,7 @@ export function TeacherSidebar({ teacherName = 'Teacher', isAdministrator = fals
             className="px-4 py-3 border-b border-gray-50">
             <p className="text-xs text-gray-400 font-bold uppercase tracking-wider mb-0.5">Signed in as</p>
             <p className="text-sm font-semibold text-navy-800 truncate">{teacherName}</p>
-            <p className="text-xs text-gray-400">Teacher</p>
+            <p className="text-xs text-gray-400">{isAdministrator ? 'Administrator' : 'Teacher'}</p>
           </motion.div>
         )}
       </AnimatePresence>

@@ -10,8 +10,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { createClient } from '@/lib/supabase/client'
-import { getSupabasePublicConfig } from '@/lib/supabase/env'
-import { USERNAME_PATTERN } from '@/lib/auth-validation'
+import { USERNAME_PATTERN, normalizeUsername } from '@/lib/auth-validation'
 
 const loginSchema = z.object({
   identifier: z.string().trim().regex(USERNAME_PATTERN, 'Use 3-30 letters, numbers, underscores, or hyphens'),
@@ -29,16 +28,15 @@ export default function LoginPage({ requiredRole }: LoginPageProps = {}) {
     resolver: zodResolver(loginSchema),
   })
   async function onSubmit(data: LoginForm) {
-    const username = data.identifier
-    if (username !== username.toLowerCase()) {
-      toast.error('Usernames are case-sensitive. Check the uppercase and lowercase letters.')
-      return
-    }
+    // Phones often capitalise the first letter; usernames are stored in lower case.
+    const username = normalizeUsername(data.identifier)
 
     setIsLoading(true)
     try {
-      if (!getSupabasePublicConfig().configured) {
-        toast.error('Configure Supabase to sign in.')
+      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
+      const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+      if (!supabaseUrl || supabaseUrl.startsWith('your_') || !supabaseKey || supabaseKey.startsWith('your_')) {
+        toast.error('Sign-in is not available right now. Please tell your administrator.')
         return
       }
 
@@ -58,14 +56,20 @@ export default function LoginPage({ requiredRole }: LoginPageProps = {}) {
       if (roleError) throw roleError
       if (requiredRole && profile.role !== requiredRole) {
         await supabase.auth.signOut()
-        throw new Error(`This sign-in page is for ${requiredRole === 'administrator' ? 'administrators' : 'teachers'} only.`)
+        toast.error(`This sign-in page is for ${requiredRole === 'administrator' ? 'administrators' : 'teachers'} only.`)
+        return
       }
 
       toast.success('Welcome back!')
       router.push(profile.role === 'administrator' ? '/admin/dashboard' : '/teacher/dashboard')
       router.refresh()
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Unable to sign in.')
+      const message = error instanceof Error ? error.message.toLowerCase() : ''
+      toast.error(
+        message.includes('invalid login credentials')
+          ? 'Wrong username or password. Please check them and try again.'
+          : 'Unable to sign in. Please try again.'
+      )
     } finally {
       setIsLoading(false)
     }
@@ -114,6 +118,10 @@ export default function LoginPage({ requiredRole }: LoginPageProps = {}) {
             <Input
               label="Username"
               type="text"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              autoComplete="username"
               error={errors.identifier?.message}
               {...register('identifier')}
             />
@@ -121,6 +129,7 @@ export default function LoginPage({ requiredRole }: LoginPageProps = {}) {
               <div className="relative">
                 <Input
                   label="Password"
+                  autoComplete="current-password"
                   type={showPassword ? 'text' : 'password'}
                   error={errors.password?.message}
                   {...register('password')}

@@ -128,7 +128,8 @@ export function SentenceExercise({ onDone }: { onDone: (stars: number) => void }
     setChosen(null)
     if (idx < items.length - 1) setIdx(i => i + 1)
     else {
-      const stars = correct + (chosen === item.answer ? 1 : 0) >= 4 ? 3 : correct >= 3 ? 2 : 1
+      const finalCorrect = correct + (chosen === item.answer ? 1 : 0)
+      const stars = finalCorrect >= 4 ? 3 : finalCorrect >= 3 ? 2 : 1
       onDone(stars)
     }
   }
