@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient as createServerClient } from '@/lib/supabase/server'
 import { getAuthenticatedTeacher } from '@/lib/server-auth'
 import { createStudentSessionToken, STUDENT_SESSION_COOKIE, STUDENT_SESSION_MAX_AGE } from '@/lib/student-session'
+import { allowRequest, clientIp } from '@/lib/rate-limit'
 
 export async function POST(request: NextRequest) {
   try {
@@ -12,6 +13,9 @@ export async function POST(request: NextRequest) {
     const studentId = typeof body.studentId === 'string' ? body.studentId : ''
     if (!studentId) {
       return NextResponse.json({ error: 'Choose a learner from your class.' }, { status: 400 })
+    }
+    if (!allowRequest(`student-login:${clientIp(request)}:${teacher.id}`, 20, 10 * 60_000)) {
+      return NextResponse.json({ error: 'Too many learner sign-in attempts. Please wait a few minutes.' }, { status: 429 })
     }
 
     const supabase = await createServerClient()

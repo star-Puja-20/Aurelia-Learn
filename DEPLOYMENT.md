@@ -1,7 +1,7 @@
 # Aurelia Learn — Deployment Guide
 
 ## Prerequisites
-- Node.js 18+
+- Node.js 22+
 - Supabase project (free tier works)
 - Google Gemini API key (free tier)
 - Groq API key (free tier, for Whisper)
@@ -19,7 +19,13 @@
    - `006_phone_auth_profiles.sql`
    - `007_username_auth.sql` - adds username storage and case-insensitive uniqueness
    - `20261001122755_restrict_profile_role_updates.sql`
+   - `20261006143728_student_game_profiles.sql`
+   - `20261006145912_remove_learner_points.sql`
+   - `20261013051057_student_exercise_reports.sql`
+   - `20261015052222_remove_student_pin_columns.sql`
+   - `20261110090000_harden_rls_and_grants.sql`
    - `20261115090000_enforce_student_ownership.sql` - sessions and notes can only point at the teacher's own students
+   - `20261116090000_exercise_results.sql`
 3. Run each file completely before running the next one. Do not run `007_username_auth.sql` by itself on a new Supabase project.
 4. Go to **Settings → API** and copy:
    - `Project URL` → `NEXT_PUBLIC_SUPABASE_URL`

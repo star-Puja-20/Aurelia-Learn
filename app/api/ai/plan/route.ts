@@ -34,7 +34,7 @@ export async function POST(req: NextRequest) {
 
     const prompt = buildPrompt(studentName, level, notes, sessionHistory)
 
-    const model = process.env.GEMINI_MODEL ?? 'gemini-2.0-flash'
+    const model = process.env.GEMINI_MODEL ?? 'gemini-3.6-flash'
     const res = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
       {

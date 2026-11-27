@@ -114,9 +114,12 @@ export default function DashboardPage() {
         </Card>
       )}
 
+<<<<<<< HEAD
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(320px,0.85fr)_minmax(0,1.7fr)]">
         <DashboardAssistant students={students} />
         <div className="min-w-0 xl:order-1">
+=======
+>>>>>>> fa89f1ad3b52451f14d00582d1a07e9f67a9ea1e
       {/* Stats */}
       <motion.div variants={stagger} initial="hidden" animate="show"
         className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">

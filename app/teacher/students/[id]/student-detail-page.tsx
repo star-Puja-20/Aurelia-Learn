@@ -213,6 +213,14 @@ export default function StudentDetailPage() {
     if (!student || startingPractice) return
     setStartingPractice(true)
     try {
+      const learnerLogin = await fetch('/api/student/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ studentId }),
+      })
+      const learnerLoginResult = await learnerLogin.json()
+      if (!learnerLogin.ok) throw new Error(learnerLoginResult.error ?? 'Unable to start learner access')
+
       const response = await fetch('/api/sessions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

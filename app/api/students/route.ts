@@ -60,8 +60,6 @@ export async function POST(request: NextRequest) {
         teacher_id: user.id,
         full_name: fullName.trim(),
         current_level: level,
-        pin: null,
-        pin_hash: null,
         avatar_emoji: avatarEmoji,
         avatar_color: avatarColor,
       })

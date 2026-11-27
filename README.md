@@ -4,14 +4,14 @@ Aurelia Learn is a teacher-managed English-learning platform built with Next.js,
 
 ## Local development
 
-Use Node.js 18 or newer. Install dependencies, copy `.env.example` to `.env.local`, fill in the Supabase, Gemini, and Groq settings, then start the app:
+Use Node.js 22 or newer. Install dependencies, copy `.env.example` to `.env.local`, fill in the Supabase, Gemini, and Groq settings, then start the app:
 
 ```bash
 npm install
 npm run dev
 ```
 
-The Gemini integration defaults to `gemini-2.0-flash`; set `GEMINI_MODEL` if your API account uses a different model name. Keep `.env.local` and all real credentials out of source control.
+The Gemini integration defaults to `gemini-3.6-flash`; set `GEMINI_MODEL` if your API account uses a different model name. Set a random server-only `LEARNER_SESSION_SECRET` for learner cookie signing. Keep `.env.local` and all real credentials out of source control.
 
 ## Supabase setup
 

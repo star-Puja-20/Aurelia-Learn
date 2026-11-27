@@ -3,15 +3,18 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
 import { ChevronRight, Volume2, Check, RotateCcw } from 'lucide-react'
 import type { ChoiceItem, ExerciseItem, ExerciseSet, OrderItem, TypeItem } from '@/lib/exercises'
-import { isTypedAnswerCorrect, shuffleParts } from '@/lib/answer-check'
+import { shuffleParts } from '@/lib/answer-check'
 import { ProgressDots, speak } from './shared'
 
 interface RunnerProps {
-  set: ExerciseSet
-  onDone: (result: { correct: number; total: number }) => void
+  setId: string
+  onDone: (result: { exerciseSetId: string; answers: { questionId: string; answer: unknown }[] }) => void
 }
 
-function Prompt({ item, itemKey }: { item: ExerciseItem; itemKey: string }) {
+type PublicItem = Omit<ChoiceItem, 'answer'> | Omit<TypeItem, 'answers'> | OrderItem
+type PublicSet = Omit<ExerciseSet, 'items'> & { items: PublicItem[] }
+
+function Prompt({ item, itemKey }: { item: PublicItem; itemKey: string }) {
   // Listening items play automatically once, and can be replayed with the button.
   useEffect(() => {
     if (item.say) {
@@ -39,12 +42,12 @@ function Prompt({ item, itemKey }: { item: ExerciseItem; itemKey: string }) {
   )
 }
 
-function ChoiceQuestion({ item, onAnswer }: { item: ChoiceItem; onAnswer: (correct: boolean) => void }) {
+function ChoiceQuestion({ item, onAnswer }: { item: Omit<ChoiceItem, 'answer'>; onAnswer: (answer: unknown) => void }) {
   const [chosen, setChosen] = useState<string | null>(null)
   function pick(option: string) {
     if (chosen) return
     setChosen(option)
-    onAnswer(option === item.answer)
+    onAnswer(option)
   }
   const emojiOptions = item.options.every(option => option.length <= 4)
   return (
@@ -52,8 +55,7 @@ function ChoiceQuestion({ item, onAnswer }: { item: ChoiceItem; onAnswer: (corre
       {item.options.map(option => {
         let style = 'bg-white text-navy-800 hover:bg-sky-50'
         if (chosen) {
-          if (option === item.answer) style = 'bg-mint-400 text-white'
-          else if (option === chosen) style = 'bg-coral-400 text-white'
+          if (option === chosen) style = 'bg-sky-400 text-white'
           else style = 'bg-white/40 text-white/70'
         }
         return (
@@ -67,14 +69,13 @@ function ChoiceQuestion({ item, onAnswer }: { item: ChoiceItem; onAnswer: (corre
   )
 }
 
-function TypeQuestion({ item, onAnswer }: { item: TypeItem; onAnswer: (correct: boolean) => void }) {
+function TypeQuestion({ item, onAnswer }: { item: Omit<TypeItem, 'answers'>; onAnswer: (answer: unknown) => void }) {
   const [value, setValue] = useState('')
   const [checked, setChecked] = useState<boolean | null>(null)
   function check() {
     if (checked !== null || !value.trim()) return
-    const ok = isTypedAnswerCorrect(value, item.answers, item.caseSensitive)
-    setChecked(ok)
-    onAnswer(ok)
+    setChecked(true)
+    onAnswer(value)
   }
   return (
     <div className="w-full space-y-3">
@@ -98,15 +99,15 @@ function TypeQuestion({ item, onAnswer }: { item: TypeItem; onAnswer: (correct: 
           <Check className="h-5 w-5" /> Check
         </button>
       ) : (
-        <p role="status" className={`text-center font-display text-lg ${checked ? 'text-mint-200' : 'text-coral-100'}`}>
-          {checked ? 'Great!' : <>Not quite. Answer: <strong>{item.answers[0]}</strong></>}
+        <p role="status" className="text-center font-display text-lg text-white">
+          Answer submitted. Your result will be verified securely.
         </p>
       )}
     </div>
   )
 }
 
-function OrderQuestion({ item, onAnswer }: { item: OrderItem; onAnswer: (correct: boolean) => void }) {
+function OrderQuestion({ item, onAnswer }: { item: OrderItem; onAnswer: (answer: unknown) => void }) {
   const [bank, setBank] = useState(() => shuffleParts(item.parts))
   const [placed, setPlaced] = useState<{ text: string; index: number }[]>([])
   const [checked, setChecked] = useState<boolean | null>(null)
@@ -127,9 +128,8 @@ function OrderQuestion({ item, onAnswer }: { item: OrderItem; onAnswer: (correct
     setBank(shuffleParts(item.parts))
   }
   function check() {
-    const ok = placed.length === item.parts.length && placed.every((tile, position) => tile.text === item.parts[position])
-    setChecked(ok)
-    onAnswer(ok)
+    setChecked(true)
+    onAnswer(placed.map(tile => tile.text))
   }
   const long = item.parts.some(part => part.length > 14)
 
@@ -158,32 +158,51 @@ function OrderQuestion({ item, onAnswer }: { item: OrderItem; onAnswer: (correct
           </button>
         </div>
       ) : (
-        <p role="status" className={`text-center font-display text-lg ${checked ? 'text-mint-200' : 'text-coral-100'}`}>
-          {checked ? 'Great!' : <>Not quite. Correct order: <strong>{item.parts.join(' ')}</strong></>}
+        <p role="status" className="text-center font-display text-lg text-white">
+          Answer submitted. Your result will be verified securely.
         </p>
       )}
     </div>
   )
 }
 
-export function ExerciseRunner({ set, onDone }: RunnerProps) {
+export function ExerciseRunner({ setId, onDone }: RunnerProps) {
+  const [set, setSet] = useState<PublicSet | null>(null)
   const [index, setIndex] = useState(0)
-  const [correct, setCorrect] = useState(0)
+  const [answers, setAnswers] = useState<{ questionId: string; answer: unknown }[]>([])
+  const [lastAnswer, setLastAnswer] = useState<{ questionId: string; answer: unknown } | null>(null)
   const [answered, setAnswered] = useState(false)
-  const item = set.items[index]
-  const key = useMemo(() => `${set.id}-${index}`, [set.id, index])
+  const item = set?.items[index]
+  const key = useMemo(() => `${setId}-${index}`, [setId, index])
 
-  function handleAnswer(isCorrect: boolean) {
+  useEffect(() => {
+    let cancelled = false
+    fetch(`/api/student/exercises?setId=${encodeURIComponent(setId)}`)
+      .then(response => response.ok ? response.json() : null)
+      .then(payload => { if (!cancelled) setSet(payload?.set ?? null) })
+      .catch(() => { if (!cancelled) setSet(null) })
+    return () => { cancelled = true }
+  }, [setId])
+
+  const activeSet = set as PublicSet
+
+  function handleAnswer(answer: unknown) {
     setAnswered(true)
-    if (isCorrect) setCorrect(count => count + 1)
+    const submitted = { questionId: `${activeSet.id}:${index}`, answer }
+    setLastAnswer(submitted)
+    setAnswers(current => [...current, submitted])
   }
 
+  if (!set || !item) return <p className="text-white text-center">Loading exercise…</p>
+
   function next() {
-    if (index < set.items.length - 1) {
+    if (index < activeSet.items.length - 1) {
       setIndex(i => i + 1)
       setAnswered(false)
     } else {
-      onDone({ correct, total: set.items.length })
+      // `setAnswers` is asynchronous, so include the answer just submitted.
+      const finalAnswers = answers.length === activeSet.items.length || !lastAnswer ? answers : [...answers, lastAnswer]
+      onDone({ exerciseSetId: activeSet.id, answers: finalAnswers })
     }
   }
 
@@ -195,11 +214,11 @@ export function ExerciseRunner({ set, onDone }: RunnerProps) {
         {item.kind === 'type' && <TypeQuestion item={item} onAnswer={handleAnswer} />}
         {item.kind === 'order' && <OrderQuestion item={item} onAnswer={handleAnswer} />}
       </div>
-      <ProgressDots total={set.items.length} current={index} color="#FFD54F" />
+      <ProgressDots total={activeSet.items.length} current={index} color="#FFD54F" />
       {answered && (
         <motion.button type="button" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} onClick={next}
           className="flex items-center gap-2 bg-white text-gold-600 px-8 py-3.5 rounded-2xl font-display text-xl shadow-md active:scale-95 transition-all">
-          {index < set.items.length - 1 ? 'Next' : 'See results'} <ChevronRight className="h-5 w-5" />
+          {index < activeSet.items.length - 1 ? 'Next' : 'See results'} <ChevronRight className="h-5 w-5" />
         </motion.button>
       )}
     </div>
