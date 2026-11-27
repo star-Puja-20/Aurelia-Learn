@@ -31,7 +31,7 @@ export default function PrivacyPage() {
       </LegalSection>
 
       <LegalSection title="5. Who processes data for us">
-        <p><strong>Supabase</strong> hosts the database and sign-in system. <strong>Vercel</strong> hosts the website. <strong>Google (Gemini)</strong> receives the student name, level, your observations and recent session topics when you ask for a lesson plan, chat reply or speaking score. <strong>Groq</strong> receives short audio clips for transcription. If enabled, <strong>Plausible</strong> receives aggregate page-view data from public pages only. These providers process data on our instructions and under their own terms.</p>
+        <p><strong>Supabase</strong> hosts the database and sign-in system. <strong>Vercel</strong> hosts the website. <strong>Google (Gemini)</strong> receives the student name, level, your observations and recent session topics when you ask for a lesson plan, exercise ideas, chat reply or speaking score. <strong>Groq</strong> receives short audio clips for transcription. If enabled, <strong>Plausible</strong> receives aggregate page-view data from public pages only. These providers process data on our instructions and under their own terms.</p>
       </LegalSection>
 
       <LegalSection title="6. Who can see your data">

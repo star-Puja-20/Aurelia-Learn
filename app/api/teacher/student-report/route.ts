@@ -31,13 +31,27 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Student not found.' }, { status: 404 })
     }
 
-    const { data: attempts, error: attemptsError } = await admin
+    const [{ data: attempts, error: attemptsError }, { data: notes, error: notesError }] = await Promise.all([admin
       .from('student_exercise_attempts')
       .select('id, game_id, learning_level, correct_answers, total_questions, exercise_breakdown, created_at')
       .eq('student_id', studentId)
       .order('created_at', { ascending: false })
-      .limit(30)
+      .limit(30), admin
+      .from('teacher_notes')
+      .select('content')
+      .eq('student_id', studentId)
+      .eq('teacher_id', user.id)
+      .like('content', 'AI assessment: %')
+      .limit(100)])
     if (attemptsError) throw attemptsError
+    if (notesError) throw notesError
+
+    const assessmentCounts = new Map<string, number>()
+    for (const note of notes ?? []) {
+      const label = note.content.match(/^AI assessment: (correct|slightly_right|incorrect|wrong)$/m)?.[1]
+      if (label) assessmentCounts.set(label, (assessmentCounts.get(label) ?? 0) + 1)
+    }
+    const assessmentSummary = Array.from(assessmentCounts, ([label, count]) => ({ label, count }))
 
     const categoryTotals = new Map<string, { correct: number; total: number }>()
     for (const attempt of attempts ?? []) {
@@ -77,6 +91,7 @@ export async function GET(request: NextRequest) {
       student: { id: student.id, name: student.full_name, level: student.current_level },
       attempts: attempts ?? [],
       exerciseSummary,
+      assessmentSummary,
       rounds,
       recommendation,
       totalRounds: attempts?.length ?? 0,

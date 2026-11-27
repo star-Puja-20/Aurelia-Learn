@@ -50,7 +50,7 @@ export default function NewStudentPage() {
       })
       const result = await response.json()
       if (!response.ok) throw new Error(result.error ?? 'Unable to add student')
-      toast.success(`${data.fullName} has been added to the session list.`)
+      toast.success(`${data.fullName} has been added to your students.`)
       router.push('/teacher/students')
       router.refresh()
     } catch (error) {

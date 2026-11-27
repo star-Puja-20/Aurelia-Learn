@@ -90,7 +90,7 @@ export default function SessionsPage() {
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: i * 0.04 }}
             >
-              <Link href={`/teacher/students/${student.id}?tab=ai-plan`}>
+              <Link href={`/teacher/students/${student.id}`}>
                 <Card className="hover:shadow-md transition-all group cursor-pointer">
                   <CardContent className="p-4 flex items-center gap-4">
                     <StudentAvatar emoji={student.avatar_emoji} color={student.avatar_color} name={student.full_name} />
@@ -118,7 +118,7 @@ export default function SessionsPage() {
         {loaded && sessions.length === 0 && (
           <Card><CardContent className="py-16 text-center text-gray-400">
             <p className="font-display text-xl mb-2">No session history yet</p>
-            <p className="text-sm">Launch a session and accept teacher-reviewed AI feedback to save it here.</p>
+            <p className="text-sm">Press New Session, or open a student and press Start practice. Your sessions will be listed here.</p>
           </CardContent></Card>
         )}
       </div>

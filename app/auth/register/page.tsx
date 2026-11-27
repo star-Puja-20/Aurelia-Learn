@@ -94,7 +94,7 @@ export default function RegisterPage() {
           <CardContent className="p-5 sm:p-8">
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-4 sm:space-y-5">
               <Input label="Full name" error={errors.fullName?.message} {...register('fullName')} />
-              <Input label="Username" hint={usernameStatus === 'available' ? 'Username is available.' : usernameStatus === 'taken' ? 'That username is already taken.' : usernameStatus === 'checking' ? 'Checking availability…' : 'Use 3-30 letters, numbers, underscores, or hyphens'} error={errors.username?.message} {...register('username')} />
+              <Input label="Username" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="username" hint={usernameStatus === 'available' ? 'Username is available.' : usernameStatus === 'taken' ? 'That username is already taken.' : usernameStatus === 'checking' ? 'Checking availability…' : 'Use 3-30 letters, numbers, underscores, or hyphens'} error={errors.username?.message} {...register('username')} />
               <div className="relative">
                 <Input label="Password" type={showPassword ? 'text' : 'password'} error={errors.password?.message} {...register('password')} />
                 <button type="button" onClick={() => setShowPassword(value => !value)} className="absolute right-3 top-8 text-gray-400 hover:text-gray-600" aria-label={showPassword ? 'Hide password' : 'Show password'}>

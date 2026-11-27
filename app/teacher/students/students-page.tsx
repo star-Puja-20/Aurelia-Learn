@@ -7,41 +7,51 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { LevelBadge } from '@/components/ui/badge'
 import { StudentAvatar } from '@/components/ui/avatar'
-import { Progress } from '@/components/ui/progress'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { formatDate, progressColor } from '@/lib/utils'
+import { formatDate } from '@/lib/utils'
 import { LEVELS_ORDERED } from '@/lib/constants'
-import type { DBStudent } from '@/lib/types'
+import type { DBSession, DBStudent } from '@/lib/types'
 
 
 export default function StudentsPage() {
   const [savedStudents, setSavedStudents] = useState<DBStudent[]>([])
+  const [sessions, setSessions] = useState<DBSession[]>([])
   const [loaded, setLoaded] = useState(false)
   const [search, setSearch] = useState('')
   const [levelFilter, setLevelFilter] = useState<string>('all')
   const [showInactive, setShowInactive] = useState(false)
 
   useEffect(() => {
-    fetch('/api/students')
-      .then(response => response.ok ? response.json() : { students: [] })
-      .then(result => setSavedStudents(result.students ?? []))
-      .catch(() => setSavedStudents([]))
+    Promise.all([
+      fetch('/api/students').then(response => response.ok ? response.json() : { students: [] }),
+      fetch('/api/sessions').then(response => response.ok ? response.json() : { sessions: [] }),
+    ])
+      .then(([studentData, sessionData]) => {
+        setSavedStudents(studentData.students ?? [])
+        setSessions(sessionData.sessions ?? [])
+      })
+      .catch(() => { setSavedStudents([]); setSessions([]) })
       .finally(() => setLoaded(true))
   }, [])
 
   const allStudents = useMemo(() => {
+    const lastSession = new Map<string, string>()
+    for (const session of sessions) {
+      if (session.status !== 'planned' && session.status !== 'cancelled' && !lastSession.has(session.student_id)) {
+        lastSession.set(session.student_id, session.created_at)
+      }
+    }
     const savedCards = savedStudents.map(student => ({
       id: student.id,
       fullName: student.full_name,
       avatarEmoji: student.avatar_emoji,
       avatarColor: student.avatar_color,
       currentLevel: student.current_level,
-      lastSessionDate: null,
-      progressPercent: 0,
+      lastSessionDate: lastSession.get(student.id) ?? null,
       isActive: student.is_active,
     }))
     return savedCards
-  }, [savedStudents])
+  }, [savedStudents, sessions])
 
   const filtered = useMemo(() => {
     return allStudents.filter(s => {
@@ -79,6 +89,8 @@ export default function StudentsPage() {
           <input
             type="text"
             value={search}
+            placeholder="Search by name"
+            aria-label="Search students by name"
             onChange={e => setSearch(e.target.value)}
             className="w-full pl-9 pr-4 h-10 rounded-xl border-2 border-gray-200 bg-white text-sm focus:outline-none focus:border-sky-400 transition-colors"
           />
@@ -110,10 +122,16 @@ export default function StudentsPage() {
       {/* Student list */}
       {!loaded ? (
         <div className="text-center py-16 text-gray-400">Loading students…</div>
+      ) : allStudents.length === 0 ? (
+        <div className="text-center py-16">
+          <p className="font-display text-xl text-navy-800 mb-2">No students yet</p>
+          <p className="text-sm text-gray-500 mb-6">Add the first child you teach. A first name or nickname is enough.</p>
+          <Link href="/teacher/students/new"><Button size="lg" className="gap-2"><UserPlus className="h-4 w-4" /> Add your first student</Button></Link>
+        </div>
       ) : filtered.length === 0 ? (
         <div className="text-center py-16 text-gray-400">
           <p className="font-display text-xl mb-2">No students found</p>
-          <p className="text-sm">Try adjusting your filters</p>
+          <p className="text-sm">Try adjusting your search or filters</p>
         </div>
       ) : (
         <motion.div
@@ -151,18 +169,6 @@ export default function StudentsPage() {
                             Last session: {student.lastSessionDate ? formatDate(student.lastSessionDate, 'relative') : 'Never'}
                           </span>
                         </div>
-                      </div>
-
-                      <div className="hidden sm:flex flex-col items-end gap-1 flex-shrink-0 min-w-[80px]">
-                        <span className="font-bold text-sm" style={{ color: progressColor(student.progressPercent) }}>
-                          {student.progressPercent}%
-                        </span>
-                        <Progress
-                          value={student.progressPercent}
-                          className="w-20"
-                          indicatorColor={progressColor(student.progressPercent)}
-                        />
-                        <span className="text-xs text-gray-400">progress</span>
                       </div>
 
                       <ChevronRight className="h-4 w-4 text-gray-300 group-hover:text-gray-500 group-hover:translate-x-1 transition-all flex-shrink-0" />
