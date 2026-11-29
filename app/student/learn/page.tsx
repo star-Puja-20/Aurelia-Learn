@@ -5,10 +5,7 @@ import { Star, ChevronRight, ChevronLeft, Volume2, Home, RotateCcw, Check, X } f
 import { useRouter, useSearchParams } from 'next/navigation'
 import { toast } from 'sonner'
 import { ALPHABET_DATA, WORD_CATEGORIES, STORIES } from '@/lib/constants'
-<<<<<<< HEAD
-=======
 import { ExerciseRunner } from '@/components/learn/exercise-runner'
->>>>>>> fa89f1ad3b52451f14d00582d1a07e9f67a9ea1e
 import type { DBExerciseResult, DBStudent, LearningLevel } from '@/lib/types'
 
 function speak(text: string) {
@@ -388,11 +385,7 @@ function LearnContent() {
     if (finishedActivity !== 'home' && finishedActivity !== 'complete') {
       setOffsets(current => ({ ...current, [finishedActivity]: (current[finishedActivity] ?? 0) + 1 }))
     }
-<<<<<<< HEAD
-    if (!studentId || finishedActivity === 'home' || finishedActivity === 'complete') return
-=======
     if (!studentId || !sessionId || finishedActivity === 'home' || finishedActivity === 'complete' || typeof result === 'number') return
->>>>>>> fa89f1ad3b52451f14d00582d1a07e9f67a9ea1e
     try {
       const response = await fetch('/api/exercise-results', {
         method: 'POST',
@@ -471,44 +464,28 @@ function LearnContent() {
             {activity === 'letter' && (
               <motion.div key="letter" initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -30 }}>
                 <h2 className="font-display text-2xl text-white drop-shadow text-center mb-6">Letters 🔤</h2>
-<<<<<<< HEAD
-                <LetterExercise onDone={finish} offset={offsets.letter} />
-=======
                 <ExerciseRunner setId="letter-reading-a" onDone={finish} />
->>>>>>> fa89f1ad3b52451f14d00582d1a07e9f67a9ea1e
               </motion.div>
             )}
 
             {activity === 'word' && (
               <motion.div key="word" initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -30 }}>
                 <h2 className="font-display text-2xl text-white drop-shadow text-center mb-6">Word Cards 📝</h2>
-<<<<<<< HEAD
-                <WordExercise onDone={finish} offset={offsets.word} />
-=======
                 <ExerciseRunner setId="word-reading-a" onDone={finish} />
->>>>>>> fa89f1ad3b52451f14d00582d1a07e9f67a9ea1e
               </motion.div>
             )}
 
             {activity === 'sentence' && (
               <motion.div key="sentence" initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -30 }}>
                 <h2 className="font-display text-2xl text-white drop-shadow text-center mb-6">Sentences 💬</h2>
-<<<<<<< HEAD
-                <SentenceExercise onDone={finish} offset={offsets.sentence} />
-=======
                 <ExerciseRunner setId="sentence-reading-a" onDone={finish} />
->>>>>>> fa89f1ad3b52451f14d00582d1a07e9f67a9ea1e
               </motion.div>
             )}
 
             {activity === 'story' && (
               <motion.div key="story" initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -30 }}>
                 <h2 className="font-display text-2xl text-white drop-shadow text-center mb-4">Story Time 📖</h2>
-<<<<<<< HEAD
-                <StoryExercise onDone={finish} offset={offsets.story} />
-=======
                 <ExerciseRunner setId="story-reading-a" onDone={finish} />
->>>>>>> fa89f1ad3b52451f14d00582d1a07e9f67a9ea1e
               </motion.div>
             )}
 
